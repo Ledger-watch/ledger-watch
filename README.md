@@ -50,6 +50,10 @@ Ledger Watch works on any XRPL wallets. It pairs with [XRPL Building Blocks](htt
 
 **Status:** this is the core. Ideas, issues and forks are welcome.
 
+## How this was built
+
+This project was built with AI assistance: the code, tests and attack rounds were written with Anthropic's Claude, directed and reviewed by the maintainer. Every claim in this README is backed by a test you can run yourself with `npm test`. That's the point: you shouldn't have to trust who wrote it, only what the tests show.
+
 ## License
 
 Apache-2.0. See `LICENSE`.
