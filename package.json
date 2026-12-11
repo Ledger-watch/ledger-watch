@@ -1,0 +1,14 @@
+{
+  "name": "ledger-watch",
+  "version": "0.1.0",
+  "description": "Open red-flag checks for any group of XRPL wallets. Read-only; never asks for keys.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "scripts": {
+    "test": "node test/attacks.test.js && node test/honest-sim.mjs"
+  },
+  "devDependencies": {
+    "jsdom": "31.0.1",
+    "xrpl": "5.4.0"
+  }
+}

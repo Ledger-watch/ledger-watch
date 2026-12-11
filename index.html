@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ledger Watch — open red-flag checks for XRPL wallets</title>
+<script src="https://cdn.jsdelivr.net/npm/xrpl@5.4.0/build/xrpl-latest-min.js" integrity="sha384-YL7/jSYAsUdlKX8PwQYBQN4l3B3FvV0nKnIcwuBLubge/EgV3bcXJ/o0NPf5wN45" crossorigin="anonymous"></script>
+<style>
+  :root{--bg:#f7f6f2;--card:#fff;--ink:#1d2321;--soft:#5d6763;--line:#e2e0d8;--teal:#0f7b6c;--amber:#b5641f;--red:#a8322d}
+  *{box-sizing:border-box} body{margin:0;font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+  .wrap{max-width:980px;margin:0 auto;padding:0 18px}
+  header{padding:28px 0 8px} h1{margin:0;font-size:26px} .sub{color:var(--soft);margin:4px 0 0}
+  .strip{background:#fff4e5;border:1px solid #f0d9b5;color:#7a4a12;border-radius:10px;padding:10px 14px;margin:14px 0;font-size:13.5px}
+  .panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin:14px 0}
+  label{font-size:12.5px;color:var(--soft);display:block;margin-bottom:4px}
+  textarea,select,input{width:100%;font:inherit;padding:9px 10px;border:1px solid var(--line);border-radius:9px;background:#fff}
+  textarea{min-height:110px;font-family:ui-monospace,Menlo,monospace;font-size:13px}
+  .row{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-top:12px} @media(max-width:700px){.row{grid-template-columns:1fr}}
+  .btns{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+  button{font:inherit;border:0;border-radius:99px;padding:10px 18px;cursor:pointer;background:var(--teal);color:#fff;font-weight:600}
+  button.ghost{background:#fff;color:var(--ink);border:1px solid var(--line)} button:disabled{opacity:.6}
+  .status{font-size:13px;color:var(--soft);margin-top:10px;min-height:20px}
+  .sum{display:grid;grid-template-columns:repeat(3,1fr);gap:12px} .sum div{background:var(--bg);border-radius:10px;padding:12px} .sum b{font-size:22px;display:block}
+  .flag{border:1px solid var(--line);border-left:4px solid var(--amber);border-radius:10px;padding:12px 14px;margin:10px 0;background:#fff}
+  .flag.info{border-left-color:#8a9590} .flag h4{margin:0 0 4px;font-size:15px} .flag p{margin:0;color:var(--soft);font-size:13.5px}
+  .tag{display:inline-block;font-size:11px;padding:1px 8px;border-radius:99px;margin-right:6px;border:1px solid currentColor}
+  .tag.review{color:var(--amber)} .tag.info{color:#6b7671}
+  .ev{font-size:12.5px;margin-top:6px;word-break:break-all} .ev a{color:var(--teal)}
+  table{width:100%;border-collapse:collapse;font-size:13px} th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line)} th{color:var(--soft);font-weight:600}
+  .mono{font-family:ui-monospace,Menlo,monospace;font-size:12px}
+  h2{font-size:18px;margin:22px 0 6px} .muted{color:var(--soft);font-size:13.5px}
+  footer{color:var(--soft);font-size:12.5px;padding:24px 0 40px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>🔎 Ledger Watch</h1>
+  <p class="sub">Open red-flag checks for any group of XRPL wallets: a nonprofit, its vendors, a grant program, a DAO. Read-only. It never asks for keys.</p>
+</header>
+<div class="strip"><b>A flag means "look closer," never "fraud."</b> One warning sign is only a note; a wallet is marked "needs review" only when several signs add up. Every flag comes with the ledger data behind it, and plenty of honest activity trips one (exchanges, payroll, shared custodians). A person must look before anyone draws a conclusion, and no flag counts against anyone by itself.</div>
+
+<div class="panel">
+  <label for="addrs">Wallet addresses to check together (one per line, with an optional label). Add <b>#exchange</b> for a known exchange, <b>#recurring</b> for a landlord or payroll account, or <b>#disaster</b> for a wallet raising for a declared disaster.</label>
+  <textarea id="addrs" placeholder="rXXXXXXXX… Program fund&#10;rYYYYYYYY… Lumber supplier&#10;rZZZZZZZZ… Builder"></textarea>
+  <div class="row">
+    <div><label for="net">Network</label><select id="net">
+      <option value="wss://xrplcluster.com">Mainnet (xrplcluster.com)</option>
+      <option value="wss://s1.ripple.com">Mainnet (s1.ripple.com)</option>
+      <option value="wss://s.altnet.rippletest.net:51233">Testnet</option></select></div>
+    <div><label for="maxTx">Transactions per wallet (max)</label><input id="maxTx" type="number" value="400" min="50" step="50"></div>
+    <div><label for="bigVol">"Big volume" for a new wallet (units received)</label><input id="bigVol" type="number" value="10000" min="1"></div>
+  </div>
+  <div class="btns">
+    <button id="runBtn" onclick="runLive()">Run checks on the ledger</button>
+    <button class="ghost" onclick="runDemo()">Try sample data</button>
+    <button class="ghost" id="dlBtn" onclick="downloadReport()" disabled>Download report (JSON)</button>
+  </div>
+  <div class="status" id="status"></div>
+</div>
+
+<div id="report"></div>
+
+<div class="panel">
+  <h2 style="margin-top:0">What it checks</h2>
+  <table><thead><tr><th>Check</th><th>Why it matters</th></tr></thead><tbody id="checkList"></tbody></table>
+  <p class="muted" style="margin-top:10px">These are the ledger half of fraud detection. The other half is the physical world: permits and city inspections, addresses inside the declared disaster area, invoices from established upstream suppliers, identity checks, and people who go and look. A clean report here doesn't prove a program is honest. It means nothing in the money trail stood out.</p>
+</div>
+
+<footer>Ledger Watch · open source (Apache-2.0) · part of XRPL Building Blocks, usable on any XRPL wallets. Reads public data from the server you choose; nothing is stored or sent anywhere else.</footer>
+</div>
+
+<script>
+/* ================= settings ================= */
+const RIPPLE_EPOCH=946684800;
+const LSF_REQUIRE_DEST_TAG=0x00020000;
+const QUICK_EXIT_HOURS=24, QUICK_EXIT_SHARE=0.8;
+const NEW_WALLET_DAYS=30;
+const ROUND_MIN_N=10, ROUND_SHARE=0.6;
+const STEADY_MIN_N=10, STEADY_CV=0.05;
+const CONCENTRATION_SHARE=0.5, CONCENTRATION_MIN_N=5;
+const BENFORD_MIN_N=100, BENFORD_MAD=0.015;   // Nigrini's "nonconformity" threshold for first digits
+const MAX_DEST_LOOKUPS=25;
+/* Scoring: one signal alone is only a NOTE. A wallet is marked "needs review" only when its signals add up to REVIEW_SCORE.
+   Flags never count against anyone by themselves; only findings a person has confirmed do. */
+const REVIEW_SCORE=4;
+const SIGNAL_WEIGHT={shared_funder:2,quick_exit:3,new_and_big:2,circular:3,round_amounts:1,steady_amounts:1,concentration:1,benford:1,pays_own_wallets:2,history_incomplete:0};
+
+const CHECKS=[
+  ["shared_funder","Same funding source","Every XRPL wallet is activated by someone's payment. Wallets that look unrelated but were activated by the same account may be run by the same people."],
+  ["quick_exit","Money leaves fast to exchange-like accounts","Most of an incoming payment going out within a day to accounts that require destination tags (typical of exchanges and custodians) is a classic cash-out pattern."],
+  ["new_and_big","Brand-new wallet, big money","A wallet only days old that suddenly handles large sums deserves a look, especially a new vendor."],
+  ["circular","Money going in circles","Payments that flow between the checked wallets and back can inflate activity or disguise where money ends up."],
+  ["round_amounts","Too many round numbers","Real invoices are rarely all round. Mostly round payouts can mean made-up amounts."],
+  ["steady_amounts","Amounts that barely vary","Real deliveries vary. Near-identical payments over and over can mean billing on autopilot."],
+  ["concentration","One counterparty gets most of the money","Not wrong by itself, but worth knowing who that is and whether they're related."],
+  ["benford","First digits don't look natural","In large sets of real amounts, first digits follow a known pattern (Benford's law). A strong mismatch is a classic audit signal. Needs 100+ payments."],
+];
+
+/* ================= helpers ================= */
+const $=id=>document.getElementById(id);
+const short=a=>a?a.slice(0,6)+"…"+a.slice(-4):"—";
+const fmt=n=>Number(n).toLocaleString(undefined,{maximumFractionDigits:2});
+let EXPLORER="https://livenet.xrpl.org", lastReport=null;
+function curName(c){ if(!c||c.length===3) return c||"XRP"; try{ let s=""; for(let i=0;i<c.length;i+=2){ const v=parseInt(c.substr(i,2),16); if(v) s+=String.fromCharCode(v);} return s||c; }catch(_){ return c; } }
+function txLink(h){ return h?`<a href="${EXPLORER}/transactions/${h}" target="_blank" rel="noopener">${h.slice(0,10)}…</a>`:""; }
+function acctLink(a,labels){ const l=labels&&labels[a]; return `<a href="${EXPLORER}/accounts/${esc(a)}" target="_blank" rel="noopener">${esc(l?l+" ("+short(a)+")":short(a))}</a>`; }
+function esc(s){ return String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+
+/* ================= parse input ================= */
+/* Tags you can add after an address:
+   #exchange  — a known exchange or custodian (context only, not checked): wallets funded by it aren't "same source"
+   #recurring — a counterparty paid on a schedule, like a landlord or payroll (context only): steady payments to it are expected
+   #disaster  — a checked wallet raising for a declared disaster: being brand-new is expected, so that signal counts less */
+function parseAddrs(text){
+  const out=[], labels=Object.create(null), tags={exchange:new Set(),recurring:new Set(),disaster:new Set()};
+  for(const line of text.split(/\n+/)){
+    const m=line.trim().match(/^(r[1-9A-HJ-NP-Za-km-z]{24,34})\s*(.*)$/);
+    if(!m) continue;
+    const a=m[1], rest=m[2]||"";
+    for(const t of Object.keys(tags)) if(new RegExp("#"+t+"\\b","i").test(rest)) tags[t].add(a);
+    const label=rest.replace(/#\w+/g,"").trim().slice(0,40); if(label) labels[a]=label;
+    if(!tags.exchange.has(a) && !tags.recurring.has(a) && !out.includes(a)) out.push(a);
+  }
+  return {addrs:out,labels,tags};
+}
+
+/* ================= normalize ledger data =================
+   A "payment" is {hash, time (unix s), from, to, cur, value, issuer} using delivered_amount when available. */
+function normPayment(tx,meta,hash){
+  if(!tx||tx.TransactionType!=="Payment") return null;
+  if(meta && meta.TransactionResult && meta.TransactionResult!=="tesSUCCESS") return null;
+  const partial=((tx.Flags||0)&0x00020000)!==0;
+  const amt=(meta && meta.delivered_amount!=null && meta.delivered_amount!=="unavailable")?meta.delivered_amount:(partial?null:(tx.DeliverMax||tx.Amount));   // a partial payment's Amount is only a ceiling
+  let cur,value,issuer=null;
+  if(typeof amt==="string"){ cur="XRP"; value=Number(amt)/1e6; }
+  else if(amt&&amt.value!=null){ cur=curName(amt.currency); value=Number(amt.value); issuer=amt.issuer; }
+  else return null;
+  // did this payment CREATE the destination wallet? (a sender paying wallets it made itself is a peel-chain sign)
+  const activates=!!(meta&&meta.AffectedNodes||[]).some(n=>n.CreatedNode&&n.CreatedNode.LedgerEntryType==="AccountRoot"&&((n.CreatedNode.NewFields||{}).Account===tx.Destination));
+  return {hash:hash||tx.hash, time:(tx.date!=null?tx.date+RIPPLE_EPOCH:0), from:tx.Account, to:tx.Destination, cur, value, issuer, destTag:tx.DestinationTag!=null, activates};
+}
+
+/* ================= the checks (pure: data in, flags out) =================
+   data = { wallets: { addr: { payments:[...], funder, created (unix s) } }, destFlags: { addr: flags }, labels, bigVol, now } */
+function analyze(data){
+  const flags=[], W=data.wallets, addrs=Object.keys(W), L=data.labels||{}, now=data.now||Math.floor(Date.now()/1000);
+  const name=a=>L[a]?`${L[a]} (${short(a)})`:short(a);
+  const T=data.tags||{exchange:new Set(),recurring:new Set(),disaster:new Set()};
+  const exchangeLike=a=>T.exchange.has(a) || (data.destFlags && data.destFlags[a]!=null && (data.destFlags[a] & LSF_REQUIRE_DEST_TAG)!==0);
+
+  // 1) shared funding source
+  const byFunder=Object.create(null);
+  for(const a of addrs){ const f=W[a].funder; if(f){ (byFunder[f]=byFunder[f]||[]).push(a); } }
+  for(const [f,list] of Object.entries(byFunder)){
+    // many honest wallets are opened from the same big exchange, but only an exchange YOU tagged counts: any shell can
+    // switch on "require destination tag" to look like one
+    if(list.length>=2 && T.exchange.has(f)) continue;
+    if(list.length>=2) flags.push({id:"shared_funder",level:"review",wallets:list,
+      title:`${list.length} wallets were activated by the same account`,
+      detail:`${list.map(name).join(", ")} were all first funded by ${name(f)}${exchangeLike(f)?" — an exchange-like account, so this may just be a shared exchange":""}.`,
+      evidence:list.map(a=>W[a].fundTx).filter(Boolean)});
+    if(addrs.includes(f)) for(const a of list) if(a!==f) flags.push({id:"shared_funder",level:"review",wallets:[f,a],
+      title:`${name(a)} was activated by another checked wallet`,detail:`${name(f)} created ${name(a)}. If ${name(a)} is presented as an independent vendor, ask why.`,evidence:[W[a].fundTx].filter(Boolean)});
+  }
+
+  for(const a of addrs){
+    const P=W[a].payments||[];
+    const inP=P.filter(p=>p.to===a), outP=P.filter(p=>p.from===a);
+
+    // 2) quick exit to exchange-like accounts (one finding per wallet)
+    // per currency: exits sorted by time with running totals, so each incoming payment is one quick lookup
+    // (a history padded with tens of thousands of payments must not make the watchdog hang)
+    const hits=[], exitsBy=Object.create(null);
+    for(const o of outP) if(exchangeLike(o.to) || o.destTag || o.activates) (exitsBy[o.cur]=exitsBy[o.cur]||[]).push(o);
+    for(const c in exitsBy){ const L=exitsBy[c].sort((x,y)=>x.time-y.time); L.pre=[0]; for(const o of L) L.pre.push(L.pre[L.pre.length-1]+o.value); }
+    const firstAt=(L,t)=>{ let lo=0,hi=L.length; while(lo<hi){ const m=(lo+hi)>>1; if(L[m].time<t) lo=m+1; else hi=m; } return lo; };
+    for(const p of inP){
+      const L=exitsBy[p.cur]; if(!L || !(p.value>0)) continue;
+      const i=firstAt(L,p.time), j=firstAt(L,p.time+QUICK_EXIT_HOURS*3600+1), sum=L.pre[j]-L.pre[i];
+      if(sum>=QUICK_EXIT_SHARE*p.value) hits.push({p,toEx:L.slice(i,Math.min(j,i+50)),sum});
+    }
+    if(hits.length){
+      const inSum=hits.reduce((s,h)=>s+h.p.value,0), outSum=hits.reduce((s,h)=>s+h.sum,0), cur=hits[0].p.cur;
+      const dests=[...new Set(hits.flatMap(h=>h.toEx.map(o=>o.to)))];
+      flags.push({id:"quick_exit",level:"review",wallets:[a],
+        title:`${name(a)}: ${hits.length} of ${inP.length} incoming payments mostly left within ${QUICK_EXIT_HOURS}h to exchange-like accounts or brand-new wallets it created`,
+        detail:`Those payments brought in about ${fmt(inSum)} ${cur}; about ${fmt(outSum)} ${cur} went straight on to ${dests.slice(0,3).map(name).join(", ")}${dests.length>3?` and ${dests.length-3} more`:""}.`,
+        evidence:hits.slice(0,3).flatMap(h=>[h.p.hash,h.toEx[0].hash])});
+    }
+
+    // 9) pays wallets it created itself (peel chains: money passed through fresh wallets before it's cashed out)
+    const own=outP.filter(o=>o.activates);
+    if(own.length>=3){ const tot=outP.reduce((s,o)=>s+o.value,0), ownSum=own.reduce((s,o)=>s+o.value,0);
+      if(tot>0 && ownSum/tot>=0.3) flags.push({id:"pays_own_wallets",level:"review",wallets:[a],title:`${name(a)} sent ${Math.round(ownSum/tot*100)}% of its outgoing money to ${own.length} wallets it created itself`,
+        detail:`Paying a vendor means paying an existing business; here the payment itself opened the vendor's wallet. Ask who controls those wallets.`,evidence:own.slice(0,5).map(o=>o.hash)}); }
+    // 10) history cut off: the reader stopped before the start (often because of floods of tiny spam payments)
+    if(W[a].truncated) flags.push({id:"history_incomplete",level:"info",weight:0,wallets:[a],title:`${name(a)}: only part of the history was read`,
+      detail:`The reader stopped after ${W[a].read||"many"} transactions${W[a].dust?` (${W[a].dust} of them were tiny "dust" payments, a common way to bury history)`:""}. Older activity wasn't checked: raise the limit or use a full-history server.`,evidence:[]});
+
+    // 3) new wallet, big money
+    const received=Object.create(null); for(const p of inP) received[p.cur]=(received[p.cur]||0)+p.value;
+    const created=W[a].created;
+    if(created){
+      const ageDays=(now-created)/86400;
+      for(const [cur,v] of Object.entries(received)) if(ageDays<NEW_WALLET_DAYS && v>=data.bigVol)
+        flags.push({id:"new_and_big",level:"review",wallets:[a],weight:T.disaster.has(a)?1:undefined,title:`${name(a)} is ${Math.max(0,Math.round(ageDays))} days old and has received ${fmt(v)} ${cur}`,
+          detail:`New wallets handling large sums are worth a closer look, especially new vendors. Ask how long the business has existed off the ledger.`,evidence:[W[a].fundTx].filter(Boolean)});
+    }
+
+    // 4/5) round and steady outgoing amounts, per currency
+    const byCur=Object.create(null); for(const o of outP) if(!T.recurring.has(o.to)) (byCur[o.cur]=byCur[o.cur]||[]).push(o);   // scheduled bills are supposed to be steady
+    for(const [cur,list] of Object.entries(byCur)){
+      const vals=list.map(o=>o.value).filter(v=>v>0);
+      if(vals.length>=ROUND_MIN_N){
+        const round=vals.filter(v=>v>=100 && Math.abs(v/100-Math.round(v/100))<1e-9).length/vals.length;
+        if(round>=ROUND_SHARE) flags.push({id:"round_amounts",level:"review",wallets:[a],title:`${name(a)}: ${Math.round(round*100)}% of ${vals.length} ${cur} payments are round hundreds`,
+          detail:`Real invoices rarely come out even. Compare these to the underlying invoices.`,evidence:list.slice(0,5).map(o=>o.hash)});
+      }
+      if(vals.length>=STEADY_MIN_N){
+        const mean=vals.reduce((s,v)=>s+v,0)/vals.length, sd=Math.sqrt(vals.reduce((s,v)=>s+(v-mean)**2,0)/vals.length);
+        if(mean>0 && sd/mean<STEADY_CV) flags.push({id:"steady_amounts",level:"review",wallets:[a],title:`${name(a)}: ${vals.length} ${cur} payments are nearly identical`,
+          detail:`Average ${fmt(mean)} ${cur}, varying by only ${(sd/mean*100).toFixed(1)}%. Real deliveries usually vary more; payroll or a fixed contract can explain it.`,evidence:list.slice(0,5).map(o=>o.hash)});
+      }
+      // 7) concentration
+      if(list.length>=CONCENTRATION_MIN_N){
+        const tot=vals.reduce((s,v)=>s+v,0), per=Object.create(null); for(const o of list) per[o.to]=(per[o.to]||0)+o.value;
+        const [top,amt]=Object.entries(per).sort((x,y)=>y[1]-x[1])[0];
+        if(tot>0 && amt/tot>=CONCENTRATION_SHARE && Object.keys(per).length>1) flags.push({id:"concentration",level:"info",wallets:[a,top],
+          title:`${name(a)} sent ${Math.round(amt/tot*100)}% of its outgoing ${cur} to one account`,detail:`${name(top)} received ${fmt(amt)} of ${fmt(tot)} ${cur}. Worth confirming who that is and whether they're related.`,evidence:[]});
+      }
+    }
+
+    // 8) Benford's law on all amounts this wallet touched
+    const allVals=P.map(p=>p.value).filter(v=>v>=1);
+    if(allVals.length>=BENFORD_MIN_N){
+      const counts=Array(10).fill(0); for(const v of allVals) counts[Number(String(Math.floor(v))[0])]++;
+      let mad=0; for(let d=1;d<=9;d++) mad+=Math.abs(counts[d]/allVals.length-Math.log10(1+1/d)); mad/=9;
+      if(mad>BENFORD_MAD) flags.push({id:"benford",level:"info",wallets:[a],title:`${name(a)}: first digits of ${allVals.length} amounts don't follow the natural pattern`,
+        detail:`Mean absolute deviation ${mad.toFixed(3)} (above ${BENFORD_MAD} is "nonconforming"). A signal for auditors, not proof.`,evidence:[]});
+    }
+  }
+
+  // 6) circular flows between checked wallets (A→B and B→A, or longer loops), including loops that pass through a
+  //    wallet nobody is checking (A → X → B → A): every payment a checked wallet made or received is an edge
+  const edges=Object.create(null); const set=new Set(addrs);
+  const edgeP=Object.create(null);
+  for(const a of addrs) for(const p of W[a].payments||[]) if(p.from&&p.to&&p.from!==p.to&&(set.has(p.from)||set.has(p.to))){ const k=p.from+">"+p.to; (edges[k]=edges[k]||new Set()); if(!edges[k].has(p.hash)){ edges[k].add(p.hash); (edgeP[k]=edgeP[k]||[]).push(p); } }
+  for(const k in edgeP) edgeP[k].sort((x,y)=>x.time-y.time);
+  // a loop through a wallet nobody checks only counts when the SAME money comes back: each leg within 7 days of the
+  // last and passing on 50–105% of it (a business that both sells to and donates to charities makes innocent loops).
+  // A leg that switches currency can't be compared by amount, so timing alone counts there (asset hopping).
+  const sameMoney=path=>{ const legs=path.map((f,i)=>edgeP[f+">"+path[(i+1)%path.length]]||[]);
+    // legs are sorted by time: jump to the first payment at or after the current one and look ahead (capped)
+    const from=(L,t)=>{ let lo=0,hi=L.length; while(lo<hi){ const m=(lo+hi)>>1; if(L[m].time<t) lo=m+1; else hi=m; } return lo; };
+    let tries=0;
+    return legs[0].some(p0=>{ if(++tries>5000) return false; let cur=p0; for(let i=1;i<legs.length;i++){ let nx=null;
+        for(let k=from(legs[i],cur.time), n=0; k<legs[i].length && n<2000; k++, n++){ const q=legs[i][k]; if(q.time-cur.time>7*86400) break;
+          if(q.cur!==cur.cur||(q.value>=0.5*cur.value&&q.value<=1.05*cur.value)){ nx=q; break; } }
+        if(!nx) return false; cur=nx; } return true; }); };
+  const adj=Object.create(null); for(const k of Object.keys(edges)){ const [f,t]=k.split(">"); (adj[f]=adj[f]||new Set()).add(t); }
+  const seen=new Set();
+  for(const start of addrs){
+    const stack=[[start,[start]]];
+    while(stack.length){
+      const [node,path]=stack.pop();
+      for(const nx of (adj[node]||[])){
+        if(nx===start && path.length>=2 && path.filter(n=>set.has(n)).length>=2 && (path.every(n=>set.has(n)) || sameMoney(path))){
+          const key=[...path].sort().join(",");
+          if(!seen.has(key)){ seen.add(key);
+            const ev=[]; for(let i=0;i<path.length;i++){ const f=path[i], t=path[(i+1)%path.length]; ev.push(...[...(edges[f+">"+t]||[])].slice(0,2)); }
+            flags.push({id:"circular",level:"review",wallets:path,title:`Money went in a circle: ${path.map(name).join(" → ")} → ${name(start)}`,
+              detail:`Funds flowed between these checked wallets and came back. Ask what each leg paid for.`,evidence:ev}); }
+        } else if(!path.includes(nx) && path.length<5) stack.push([nx,[...path,nx]]);
+      }
+    }
+  }
+  // ---- stack the signals per wallet; one signal alone is only a note ----
+  const score=Object.create(null), why=Object.create(null);
+  for(const f of flags){
+    const w=f.weight!=null?f.weight:SIGNAL_WEIGHT[f.id]||1; f.weight=w;
+    for(const a of f.wallets) if(W[a]){ why[a]=why[a]||{}; why[a][f.id]=Math.max(why[a][f.id]||0,w); }
+  }
+  for(const a of addrs) score[a]=Object.values(why[a]||{}).reduce((s,v)=>s+v,0);
+  for(const f of flags) f.level=f.wallets.some(a=>W[a]&&score[a]>=REVIEW_SCORE)?"review":"info";
+  flags.scores=score; flags.signals=why;
+  const order={review:0,info:1};
+  const sorted=flags.sort((x,y)=>order[x.level]-order[y.level]||y.weight-x.weight);
+  sorted.scores=score; sorted.signals=why;
+  return sorted;
+}
+
+/* ================= fetch from the ledger (read-only) ================= */
+async function fetchWallet(c,addr,maxTx){
+  // tiny "dust" payments don't use up the reading budget (up to 10x), so a spam flood can't easily push real history
+  // out of view; if the reader still stops early, the report says so
+  const payments=[]; let marker, n=0, dust=0, read=0;
+  do{
+    const r=await c.request({command:"account_tx",account:addr,limit:200,marker,forward:false});
+    for(const t of r.result.transactions||[]){ read++; const tx=t.tx_json||t.tx, p=normPayment(tx,t.meta,t.hash||(tx&&tx.hash));
+      if(p && p.to===addr && p.cur==="XRP" && p.value<0.01){ dust++; continue; }
+      n++; if(p) payments.push(p); }
+    marker=r.result.marker;
+  }while(marker && n<maxTx && read<maxTx*10);
+  let funder=null, created=null, fundTx=null;
+  try{
+    const f=await c.request({command:"account_tx",account:addr,limit:5,forward:true});
+    for(const t of f.result.transactions||[]){ const tx=t.tx_json||t.tx; if(tx && tx.TransactionType==="Payment" && tx.Destination===addr){ funder=tx.Account; fundTx=t.hash||tx.hash; created=(tx.date!=null?tx.date+RIPPLE_EPOCH:null); break; } }
+  }catch(_){}
+  return {payments,funder,created,fundTx,truncated:!!marker,read,dust};
+}
+async function fetchDestFlags(c,wallets){
+  const counts=Object.create(null);
+  for(const w of Object.values(wallets)){ for(const p of w.payments) counts[p.to]=(counts[p.to]||0)+1; if(w.funder) counts[w.funder]=(counts[w.funder]||0)+1; }
+  const top=Object.entries(counts).sort((a,b)=>b[1]-a[1]).slice(0,MAX_DEST_LOOKUPS).map(x=>x[0]);
+  const out=Object.create(null);
+  for(const a of top){ try{ const r=await c.request({command:"account_info",account:a,ledger_index:"validated"}); out[a]=r.result.account_data.Flags||0; }catch(_){} }
+  return out;
+}
+async function runLive(){
+  const {addrs,labels,tags}=parseAddrs($("addrs").value);
+  if(!addrs.length){ $("status").textContent="Paste at least one XRPL address (starts with r)."; return; }
+  if(typeof xrpl==="undefined"){ $("status").textContent="xrpl.js didn't load. Open this file in a normal browser tab."; return; }
+  const net=$("net").value; EXPLORER=net.includes("altnet")?"https://testnet.xrpl.org":"https://livenet.xrpl.org";
+  const btn=$("runBtn"); btn.disabled=true; const c=new xrpl.Client(net,{timeout:40000});
+  try{
+    $("status").textContent="Connecting…"; await c.connect();
+    const wallets=Object.create(null);
+    for(const [i,a] of addrs.entries()){ $("status").textContent=`Reading wallet ${i+1} of ${addrs.length}…`; wallets[a]=await fetchWallet(c,a,+$("maxTx").value||400); }
+    $("status").textContent="Checking counterparties…";
+    const destFlags=await fetchDestFlags(c,wallets);
+    report({wallets,destFlags,labels,tags,bigVol:+$("bigVol").value||10000,source:net});
+    $("status").textContent=`Done. Read ${Object.values(wallets).reduce((s,w)=>s+w.payments.length,0)} payments from ${addrs.length} wallets.`;
+  }catch(e){ $("status").textContent="Couldn't read the ledger: "+(e&&e.message||e); }
+  finally{ btn.disabled=false; try{ await c.disconnect(); }catch(_){} }
+}
+
+/* ================= report ================= */
+function report(data){
+  const flags=analyze(data);
+  lastReport={generated:new Date().toISOString(),source:data.source,settings:{QUICK_EXIT_HOURS,QUICK_EXIT_SHARE,NEW_WALLET_DAYS,ROUND_SHARE,STEADY_CV,CONCENTRATION_SHARE,BENFORD_MAD,bigVol:data.bigVol},
+    wallets:Object.keys(data.wallets).map(a=>({address:a,label:(data.labels||{})[a]||null,payments:data.wallets[a].payments.length,funder:data.wallets[a].funder,score:flags.scores[a]||0,needsReview:(flags.scores[a]||0)>=REVIEW_SCORE})),reviewScore:REVIEW_SCORE,flags};
+  $("dlBtn").disabled=false;
+  const rv=flags.filter(f=>f.level==="review").length, inf=flags.length-rv;
+  const L=data.labels||{};
+  $("report").innerHTML=`<div class="panel">
+    <div class="sum"><div><b>${Object.keys(data.wallets).length}</b>wallets checked</div><div><b style="color:var(--amber)">${Object.values(flags.scores).filter(v=>v>=REVIEW_SCORE).length}</b>wallets need review</div><div><b>${inf}</b>notes</div></div>
+    <p class="muted" style="margin:10px 0 0">A single warning sign is only a note. A wallet needs review when its signs add up to ${REVIEW_SCORE} or more. No flag counts against anyone by itself: only findings a person confirms do.</p>
+    <h2>Findings</h2>
+    ${flags.length?flags.map(f=>`<div class="flag ${f.level}"><h4><span class="tag ${f.level}">${f.level==="review"?"needs review":"note"}</span><span class="tag info">+${f.weight}</span>${esc(f.title)}</h4><p>${esc(f.detail)}</p>${f.evidence&&f.evidence.length?`<div class="ev">Ledger evidence: ${f.evidence.slice(0,6).map(txLink).join(" · ")}</div>`:""}</div>`).join("")
+      :`<p class="muted">Nothing in the money trail stood out. That isn't proof of honesty; the physical-world checks still matter.</p>`}
+    <h2>Wallets</h2>
+    <table><thead><tr><th>Wallet</th><th>Score</th><th>Signs</th><th>Payments read</th><th>Activated by</th></tr></thead><tbody>
+    ${Object.entries(data.wallets).map(([a,w])=>`<tr><td>${acctLink(a,L)}</td><td><b style="color:${flags.scores[a]>=REVIEW_SCORE?"var(--amber)":"inherit"}">${flags.scores[a]||0}</b></td><td>${Object.keys(flags.signals[a]||{}).map(k=>(CHECKS.find(c=>c[0]===k)||[,k])[1]).join(", ")||"—"}</td><td>${w.payments.length}</td><td>${w.funder?acctLink(w.funder,L):"—"}</td></tr>`).join("")}
+    </tbody></table></div>`;
+  return flags;
+}
+function downloadReport(){
+  if(!lastReport) return;
+  const b=new Blob([JSON.stringify(lastReport,null,2)],{type:"application/json"});
+  const a=document.createElement("a"); a.href=URL.createObjectURL(b); a.download="ledger-watch-report.json"; a.click();
+}
+
+/* ================= sample data: a made-up "hurricane rebuild" network ================= */
+function demoData(){
+  const now=Math.floor(Date.now()/1000), day=86400;
+  const A={fund:"rProgramFundxxxxxxxxxxxxxxxxxxx1",lum:"rLumberCoxxxxxxxxxxxxxxxxxxxxxx2",bld:"rBuildersLLCxxxxxxxxxxxxxxxxxxx3",
+           hon:"rHonestSupplierxxxxxxxxxxxxxxxx4",seed:"rSeedWa11etxxxxxxxxxxxxxxxxxxxx5",ex:"rExchangeLikexxxxxxxxxxxxxxxxxx6",don:"rDonorsxxxxxxxxxxxxxxxxxxxxxxxx7"};
+  let h=0; const P=(from,to,value,t,cur="RLUSD")=>({hash:"DEMO"+String(++h).padStart(60,"0"),time:t,from,to,cur,value,issuer:null,destTag:false});
+  const pays=[];
+  // donors fund the program wallet
+  for(let i=0;i<12;i++) pays.push(P(A.don,A.fund,20000+i*1373,now-40*day+i*day));
+  // program pays the "lumber" and "builder" vendors in round, steady amounts
+  for(let i=0;i<12;i++){ pays.push(P(A.fund,A.lum,10000,now-20*day+i*day)); pays.push(P(A.fund,A.bld,8000,now-20*day+i*day+3600)); }
+  // lumber cashes out to an exchange-like account within hours
+  for(let i=0;i<12;i++) pays.push(P(A.lum,A.ex,9500,now-20*day+i*day+3*3600));
+  // builder sends some back to the program fund (circle)
+  pays.push(P(A.bld,A.fund,15000,now-5*day));
+  // an honest supplier with varied invoices
+  for(let i=0;i<10;i++) pays.push(P(A.fund,A.hon,[1840.5,2210,976.25,3301.4,1499.99,2750.1,812.6,1903.3,2488,1122.75][i],now-15*day+i*day));
+  // an honest new disaster campaign: brand-new and big, steady rent to a landlord, varied invoices
+  const camp="rDisasterCampaignxxxxxxxxxxxxxx9", land="rLandlordxxxxxxxxxxxxxxxxxxxxxx0", vend="rVendorMixxxxxxxxxxxxxxxxxxxxxxA";
+  for(let i=0;i<8;i++) pays.push(P(A.don,camp,9000+i*1217,now-9*day+i*day));
+  for(let i=0;i<10;i++) pays.push(P(camp,land,2500,now-9*day+i*3600));
+  for(let i=0;i<10;i++) pays.push(P(camp,vend,[812.4,1950,2310.75,640,1777.2,905.5,3120,1410.9,2604,988.3][i],now-8*day+i*day/2));
+  const of=a=>pays.filter(p=>p.from===a||p.to===a);
+  const wallets={
+    [A.fund]:{payments:of(A.fund),funder:A.don,created:now-200*day,fundTx:"DEMOFUND1"},
+    [A.lum]:{payments:of(A.lum),funder:A.seed,created:now-22*day,fundTx:"DEMOFUND2"},
+    [A.bld]:{payments:of(A.bld),funder:A.seed,created:now-21*day,fundTx:"DEMOFUND3"},
+    [A.hon]:{payments:of(A.hon),funder:"rSomeoneElsexxxxxxxxxxxxxxxxxxx8",created:now-900*day,fundTx:"DEMOFUND4"},
+    [camp]:{payments:of(camp),funder:A.ex,created:now-10*day,fundTx:"DEMOFUND5"},
+  };
+  const labels={[camp]:"New disaster campaign",[land]:"Landlord",[vend]:"Vendors",[A.fund]:"Program fund",[A.lum]:"Lumber Co",[A.bld]:"Builders LLC",[A.hon]:"Established supplier",[A.seed]:"Unknown seed wallet",[A.ex]:"Exchange-like account",[A.don]:"Donors"};
+  const tags={exchange:new Set(),recurring:new Set([land]),disaster:new Set([camp])};
+  return {wallets,destFlags:{[A.ex]:LSF_REQUIRE_DEST_TAG},labels,tags,bigVol:50000,source:"sample data (made up)",now};
+}
+function runDemo(){ EXPLORER="https://testnet.xrpl.org"; report(demoData()); $("status").textContent="Sample data: a made-up rebuild network. Evidence links won't open because these transactions don't exist."; }
+
+$("checkList").innerHTML=CHECKS.map(([,t,w])=>`<tr><td><b>${t}</b></td><td>${w}</td></tr>`).join("");
+</script>
+</body>
+</html>
