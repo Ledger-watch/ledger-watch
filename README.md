@@ -1,5 +1,7 @@
 # Ledger Watch
 
+[![tests](https://github.com/Ledger-watch/ledger-watch/actions/workflows/test.yml/badge.svg)](https://github.com/Ledger-watch/ledger-watch/actions/workflows/test.yml)
+
 Open red-flag checks for XRP Ledger wallets. Paste in the wallets an organization says it uses, and Ledger Watch reads their public history and points out patterns worth a closer look.
 
 ## Why this exists
@@ -26,6 +28,9 @@ It is meant to be run independently of the organizations it checks. A watchdog s
 **One signal alone is only a note.** A wallet is marked "needs review" only when several signals add up. A flag is a reason to ask a question, never an accusation. A clean report means nothing in the money trail stood out; it doesn't prove a program is honest. The other half of fraud detection is the physical world: inspections, invoices, identity checks and people who go and look.
 
 ## How to use it
+
+**Try it now:** [ledger-watch.github.io/ledger-watch](https://ledger-watch.github.io/ledger-watch/). Press the demo button to see a sample report, or paste real wallet addresses.
+
 
 Open `index.html` in a browser. Choose a public XRPL server (Testnet or Mainnet), paste the wallets, and press check. Everything runs in your browser: it reads public data from the server you choose, and nothing is stored or sent anywhere else. No install, no account, no tracking.
 
