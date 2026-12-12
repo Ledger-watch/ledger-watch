@@ -38,8 +38,8 @@ Open `index.html` in a browser. Choose a public XRPL server (Testnet or Mainnet)
 
 `npm install && npm test` runs:
 
-- **The attack suite:** 19 attacks, all blocked. Crafted wallet histories that try to slip past it, break it, frame an honest wallet, or slip web code into the report: peel chains, dust floods, hopping between assets, spoofed flags, splitting payments to stay under limits (structuring), padding, and special-name tricks.
-- **7 honest checks:** normal activity isn't flagged, and real warning signs still are.
+- **The attack suite:** 26 attacks, all blocked. Crafted wallet histories that try to slip past it, break it, frame an honest wallet, or slip web code into the report: peel chains, dust floods, hopping between assets, spoofed flags, splitting payments to stay under limits (structuring), padding, and special-name tricks.
+- **8 honest checks:** normal activity isn't flagged, and real warning signs still are.
 
 It has also been checked against random histories, timed against floods of data (a large check went from 23 seconds to under a fifth of a second), and compared result-for-result against its earlier version after every speed-up.
 

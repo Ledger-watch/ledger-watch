@@ -2,6 +2,10 @@
 
 Every fix here was found by a round of deliberate attacks against the code, run after the previous round's fixes. Holes are listed only after they're fixed, and each fix comes with a test that proves it.
 
+## Round 76 (December 2026): the build and publish setup
+
+A new automatic check (`test/setup-check.test.js`) runs with every test: exact dependency versions, a lockfile with an integrity hash for every package from the npm registry only, no install scripts, and a read-only test workflow with no secrets and no third-party actions. 7 kinds of tampering are caught; before this round, none of them would have been noticed.
+
 ## Rounds 71 and 72 (December 2026): framing and booby-trapped text
 
 | Round | What was tried | Got through before the fix | What blocks it now |
