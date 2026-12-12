@@ -84,7 +84,7 @@ const MAX_DEST_LOOKUPS=25;
 /* Scoring: one signal alone is only a NOTE. A wallet is marked "needs review" only when its signals add up to REVIEW_SCORE.
    Flags never count against anyone by themselves; only findings a person has confirmed do. */
 const REVIEW_SCORE=4;
-const SIGNAL_WEIGHT={shared_funder:2,quick_exit:3,new_and_big:2,circular:3,round_amounts:1,steady_amounts:1,concentration:1,benford:1,pays_own_wallets:2,history_incomplete:0};
+const SIGNAL_WEIGHT={shared_funder:2,quick_exit:3,quick_exit_outside:1,new_and_big:2,new_and_big_outside:1,circular:3,round_amounts:1,steady_amounts:1,concentration:1,benford:1,pays_own_wallets:2,history_incomplete:0};
 
 const CHECKS=[
   ["shared_funder","Same funding source","Every XRPL wallet is activated by someone's payment. Wallets that look unrelated but were activated by the same account may be run by the same people."],
@@ -94,6 +94,8 @@ const CHECKS=[
   ["round_amounts","Too many round numbers","Real invoices are rarely all round. Mostly round payouts can mean made-up amounts."],
   ["steady_amounts","Amounts that barely vary","Real deliveries vary. Near-identical payments over and over can mean billing on autopilot."],
   ["concentration","One counterparty gets most of the money","Not wrong by itself, but worth knowing who that is and whether they're related."],
+  ["quick_exit_outside","Quick exit, but the money came from outsiders","Like the quick-exit check, but every payment involved came from accounts nobody is checking and was a small part of what the wallet received. An outsider could have timed it on purpose, so it's only a note."],
+  ["new_and_big_outside","Brand-new wallet, big money from outsiders","Anyone can send money to a wallet. Big money from accounts nobody is checking is worth knowing about, but says nothing about the wallet's owner by itself."],
   ["benford","First digits don't look natural","In large sets of real amounts, first digits follow a known pattern (Benford's law). A strong mismatch is a classic audit signal. Needs 100+ payments."],
 ];
 
@@ -103,9 +105,10 @@ const short=a=>a?a.slice(0,6)+"…"+a.slice(-4):"—";
 const fmt=n=>Number(n).toLocaleString(undefined,{maximumFractionDigits:2});
 let EXPLORER="https://livenet.xrpl.org", lastReport=null;
 function curName(c){ if(!c||c.length===3) return c||"XRP"; try{ let s=""; for(let i=0;i<c.length;i+=2){ const v=parseInt(c.substr(i,2),16); if(v) s+=String.fromCharCode(v);} return s||c; }catch(_){ return c; } }
-function txLink(h){ return h?`<a href="${EXPLORER}/transactions/${h}" target="_blank" rel="noopener">${h.slice(0,10)}…</a>`:""; }
+// a transaction hash comes from the server: only a real 64-character hash becomes a link, and nothing is ever inserted as HTML unescaped
+function txLink(h){ if(!h) return ""; h=String(h); return /^[0-9A-Fa-f]{64}$/.test(h)?`<a href="${EXPLORER}/transactions/${h}" target="_blank" rel="noopener">${h.slice(0,10)}…</a>`:`<code>${esc(h.slice(0,16))}</code>`; }
 function acctLink(a,labels){ const l=labels&&labels[a]; return `<a href="${EXPLORER}/accounts/${esc(a)}" target="_blank" rel="noopener">${esc(l?l+" ("+short(a)+")":short(a))}</a>`; }
-function esc(s){ return String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+function esc(s){ return String(s).replace(/[&<>"'`]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;","`":"&#96;"}[c])); }
 
 /* ================= parse input ================= */
 /* Tags you can add after an address:
@@ -144,7 +147,7 @@ function normPayment(tx,meta,hash){
 /* ================= the checks (pure: data in, flags out) =================
    data = { wallets: { addr: { payments:[...], funder, created (unix s) } }, destFlags: { addr: flags }, labels, bigVol, now } */
 function analyze(data){
-  const flags=[], W=data.wallets, addrs=Object.keys(W), L=data.labels||{}, now=data.now||Math.floor(Date.now()/1000);
+  const flags=[], W=data.wallets, addrs=Object.keys(W), L=data.labels||{}, now=data.now||Math.floor(Date.now()/1000), CHK=new Set(addrs);
   const name=a=>L[a]?`${L[a]} (${short(a)})`:short(a);
   const T=data.tags||{exchange:new Set(),recurring:new Set(),disaster:new Set()};
   const exchangeLike=a=>T.exchange.has(a) || (data.destFlags && data.destFlags[a]!=null && (data.destFlags[a] & LSF_REQUIRE_DEST_TAG)!==0);
@@ -178,14 +181,20 @@ function analyze(data){
     for(const p of inP){
       const L=exitsBy[p.cur]; if(!L || !(p.value>0)) continue;
       const i=firstAt(L,p.time), j=firstAt(L,p.time+QUICK_EXIT_HOURS*3600+1), sum=L.pre[j]-L.pre[i];
-      if(sum>=QUICK_EXIT_SHARE*p.value) hits.push({p,toEx:L.slice(i,Math.min(j,i+50)),sum});
+      // an outside sender can time tiny payments just before the wallet's own payouts: a payment counts only if it
+      // could actually have funded a real part of what left (at least 10% of it)
+      if(sum>=QUICK_EXIT_SHARE*p.value && p.value>=0.1*sum) hits.push({p,toEx:L.slice(i,Math.min(j,i+50)),sum});
     }
+    // framing guard: if every hit came from accounts nobody is checking, and they're under half of everything the
+    // wallet received, an outsider could have created the pattern on purpose: report it as a note, not "review"
+    const inTotal=inP.reduce((s,p)=>s+p.value,0), fromChecked=hits.some(h=>CHK.has(h.p.from)), hitIn=hits.reduce((s,h)=>s+h.p.value,0);
+    const framed=hits.length && !fromChecked && hitIn<0.5*inTotal;
     if(hits.length){
       const inSum=hits.reduce((s,h)=>s+h.p.value,0), outSum=hits.reduce((s,h)=>s+h.sum,0), cur=hits[0].p.cur;
       const dests=[...new Set(hits.flatMap(h=>h.toEx.map(o=>o.to)))];
-      flags.push({id:"quick_exit",level:"review",wallets:[a],
+      flags.push({id:framed?"quick_exit_outside":"quick_exit",level:framed?"info":"review",wallets:[a],
         title:`${name(a)}: ${hits.length} of ${inP.length} incoming payments mostly left within ${QUICK_EXIT_HOURS}h to exchange-like accounts or brand-new wallets it created`,
-        detail:`Those payments brought in about ${fmt(inSum)} ${cur}; about ${fmt(outSum)} ${cur} went straight on to ${dests.slice(0,3).map(name).join(", ")}${dests.length>3?` and ${dests.length-3} more`:""}.`,
+        detail:`Those payments brought in about ${fmt(inSum)} ${cur}; about ${fmt(outSum)} ${cur} went straight on to ${dests.slice(0,3).map(name).join(", ")}${dests.length>3?` and ${dests.length-3} more`:""}.${framed?" They all came from accounts nobody is checking and are a small part of what this wallet received, so an outsider could have timed them on purpose: worth a look, not a finding.":""}`,
         evidence:hits.slice(0,3).flatMap(h=>[h.p.hash,h.toEx[0].hash])});
     }
 
@@ -199,13 +208,23 @@ function analyze(data){
       detail:`The reader stopped after ${W[a].read||"many"} transactions${W[a].dust?` (${W[a].dust} of them were tiny "dust" payments, a common way to bury history)`:""}. Older activity wasn't checked: raise the limit or use a full-history server.`,evidence:[]});
 
     // 3) new wallet, big money
-    const received=Object.create(null); for(const p of inP) received[p.cur]=(received[p.cur]||0)+p.value;
+    // big money from checked wallets (the organization paying a new vendor) is the signal; anyone can SEND money to a
+    // wallet, so big money from outside accounts alone is only a note (otherwise a stranger could frame a new wallet)
+    const received=Object.create(null), receivedOutside=Object.create(null);
+    // ...but repeated near-identical payments (5 or more of about the same size, like a vendor being paid or deliberate
+    // structuring under a reporting limit) count fully even from outside: framing that way means giving away a lot of money
+    const bucket=p=>p.cur+"|"+Number(p.value.toPrecision(2)), sameSize=Object.create(null);
+    for(const p of inP) if(!CHK.has(p.from) && p.value>0) sameSize[bucket(p)]=(sameSize[bucket(p)]||0)+1;
+    for(const p of inP) if(CHK.has(p.from) || sameSize[bucket(p)]>=5) received[p.cur]=(received[p.cur]||0)+p.value; else receivedOutside[p.cur]=(receivedOutside[p.cur]||0)+p.value;
     const created=W[a].created;
     if(created){
       const ageDays=(now-created)/86400;
       for(const [cur,v] of Object.entries(received)) if(ageDays<NEW_WALLET_DAYS && v>=data.bigVol)
         flags.push({id:"new_and_big",level:"review",wallets:[a],weight:T.disaster.has(a)?1:undefined,title:`${name(a)} is ${Math.max(0,Math.round(ageDays))} days old and has received ${fmt(v)} ${cur}`,
           detail:`New wallets handling large sums are worth a closer look, especially new vendors. Ask how long the business has existed off the ledger.`,evidence:[W[a].fundTx].filter(Boolean)});
+      for(const [cur,v] of Object.entries(receivedOutside)) if(ageDays<NEW_WALLET_DAYS && v>=data.bigVol && !(received[cur]>=data.bigVol))
+        flags.push({id:"new_and_big_outside",level:"info",wallets:[a],title:`${name(a)} is ${Math.max(0,Math.round(ageDays))} days old and received ${fmt(v)} ${cur} from accounts nobody is checking`,
+          detail:`Anyone can send money to a wallet, so this alone says nothing about the wallet's owner. Worth knowing who sent it.`,evidence:[]});
     }
 
     // 4/5) round and steady outgoing amounts, per currency
@@ -232,12 +251,12 @@ function analyze(data){
     }
 
     // 8) Benford's law on all amounts this wallet touched
-    const allVals=P.map(p=>p.value).filter(v=>v>=1);
+    const allVals=outP.map(p=>p.value).filter(v=>v>=1);   // only amounts the wallet chose: anyone can send it odd amounts
     if(allVals.length>=BENFORD_MIN_N){
       const counts=Array(10).fill(0); for(const v of allVals) counts[Number(String(Math.floor(v))[0])]++;
       let mad=0; for(let d=1;d<=9;d++) mad+=Math.abs(counts[d]/allVals.length-Math.log10(1+1/d)); mad/=9;
       if(mad>BENFORD_MAD) flags.push({id:"benford",level:"info",wallets:[a],title:`${name(a)}: first digits of ${allVals.length} amounts don't follow the natural pattern`,
-        detail:`Mean absolute deviation ${mad.toFixed(3)} (above ${BENFORD_MAD} is "nonconforming"). A signal for auditors, not proof.`,evidence:[]});
+        detail:`Its outgoing payments. Mean absolute deviation ${mad.toFixed(3)} (above ${BENFORD_MAD} is "nonconforming"). A signal for auditors, not proof.`,evidence:[]});
     }
   }
 

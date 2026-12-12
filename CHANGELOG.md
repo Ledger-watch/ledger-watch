@@ -2,6 +2,13 @@
 
 Every fix here was found by a round of deliberate attacks against the code, run after the previous round's fixes. Holes are listed only after they're fixed, and each fix comes with a test that proves it.
 
+## Rounds 71 and 72 (December 2026): framing and booby-trapped text
+
+| Round | What was tried | Got through before the fix | What blocks it now |
+|---|---|---|---|
+| 71 | Framing an honest organization: a stranger times tiny payments before its supplier payouts, sends a new wallet a large sum, or sends 150 odd amounts, so it looks like quick exits, a suspicious new wallet and unnatural amounts | 4 of 4 | Checks that react to incoming money only count money from checked wallets or money large enough to matter; outside money is shown as a note. Benford's law now looks only at outgoing amounts |
+| 72 | Web code smuggled into the report: a server that returns HTML or a javascript: link as a transaction "hash", a token named `<svg onload=…>` | 3 of 4 | Only a real 64-character hash becomes a link; everything else is shown as escaped text |
+
 ## 0.1.0 — first release (December 2026)
 
 Rounds that targeted Ledger Watch:
