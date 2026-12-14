@@ -1,0 +1,39 @@
+name: Add an organization to the directory
+description: List an organization whose own website publishes its XRPL wallets.
+title: "Directory: "
+labels: ["directory"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Entries are added only when the organization's own website lists the wallets in `https://<website>/.well-known/xrp-ledger.toml` under `[[ACCOUNTS]]`.
+        For the strongest "confirmed both ways" mark, each wallet's Domain field should also name the website. Being listed is not an endorsement.
+  - type: input
+    id: name
+    attributes:
+      label: Organization name
+    validations:
+      required: true
+  - type: input
+    id: website
+    attributes:
+      label: Website
+      placeholder: example.org
+    validations:
+      required: true
+  - type: textarea
+    id: wallets
+    attributes:
+      label: Wallet addresses
+      description: One per line. They must be listed in the website's xrp-ledger.toml.
+    validations:
+      required: true
+  - type: input
+    id: kind
+    attributes:
+      label: Kind of organization
+      placeholder: Charity, business, community group…
+  - type: textarea
+    id: about
+    attributes:
+      label: One line about it (optional)

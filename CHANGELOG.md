@@ -2,6 +2,21 @@
 
 Every fix here was found by a round of deliberate attacks against the code, run after the previous round's fixes. Holes are listed only after they're fixed, and each fix comes with a test that proves it.
 
+## Round 78 (December 2026): easier ways in, and the community feed
+
+New: search by website, a directory of organizations, QR code scanning, and a community feed where checks that need review can be posted, voted on and discussed. Everything these show comes from someone else (a website's file, a post, a code, the ledger), so the round attacked each of them. They were built with the earlier rounds' lessons in place, and all 33 attacks were blocked on the first run; each guard was then switched off in turn to prove its test catches it.
+
+| What was tried | What blocks it |
+|---|---|
+| Web code in post titles, usernames, findings, wallet-file descriptions, directory entries, QR codes and owner replies | Everything is shown as plain text; only links to this repository's own posts and to the explorer are made |
+| A fake "owner's reply" sent to the flagged wallet by someone else, a reply meant for another post, or one in a failed transaction | Only successful transactions sent from the flagged wallet, naming the post's number, count |
+| A website file that redirects to another site, lists wallets outside its accounts list, lists test wallets as real, or is huge | Redirects to a different site are refused, only the accounts list for the chosen network is read, and size is capped |
+| A wallet that names a different (look-alike) site shown as confirmed | "Confirmed both ways" needs an exact match; look-alike letters get a warning; internal addresses are refused |
+| A wallet-file description using #exchange to slip its own wallets out of the checks | Labels from outside can't carry tags |
+| QR codes carrying links, two wallets, or an address buried in other text | Links are never opened or made tappable; two wallets get a warning; addresses must stand alone and pass their checksum |
+| Posting made-up sample data, single notes, or the private labels someone typed | Only live checks with a wallet that "needs review" can be posted, in the tool's wording, without typed labels |
+| Posts moderators removed, made-up vote counts, 300-wallet posts | Removed posts aren't shown, counts are bounded, re-runs are capped at 25 real addresses |
+
 ## Live test (December 2026): busy public servers
 
 A full run of the live page against XRPL Mainnet, with real exchange wallets, found that the default server stopped the whole check within seconds: public servers limit how fast one visitor can read, and the page gave up at the first "slow down". Now it waits as long as the server asks (at most 30 seconds a time, up to 6 tries) and carries on, while real errors are still reported straight away. The faster server is now the default, and the status line says which lines were skipped (marked #exchange or #recurring, or not an address). 4 attacks in `test/busy-server.test.js`; 2 got through before the fix.

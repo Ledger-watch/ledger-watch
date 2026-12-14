@@ -32,23 +32,37 @@ It is meant to be run independently of the organizations it checks. A watchdog s
 **Try it now:** [ledger-watch.github.io/ledger-watch](https://ledger-watch.github.io/ledger-watch/). Press the demo button to see a sample report, or paste real wallet addresses.
 
 
-Open `index.html` in a browser. Choose a public XRPL server (Testnet or Mainnet), paste the wallets, and press check. Everything runs in your browser: it reads public data from the server you choose, and nothing is stored or sent anywhere else. No install, no account, no tracking.
+There are five ways in, all on the one page:
+
+| Tab | What it does |
+|---|---|
+| **Check wallets** | Paste wallet addresses and run the checks. |
+| **Find by website** | Type an organization's website. Ledger Watch reads the wallet list the site publishes (`/.well-known/xrp-ledger.toml`), asks the ledger what each wallet says about itself, and shows which are **confirmed both ways** (the site lists the wallet and the wallet names the site) and which only the website vouches for. |
+| **Directory** | A searchable list of organizations whose own websites list their wallets ([`directory.json`](directory.json)), each with a "re-confirm now" button. Being listed isn't an endorsement. |
+| **Scan a QR code** | Point the camera at a donation or payment code, or pick a photo. It shows which wallet the code pays and checks it. It never opens links from a code. |
+| **Community feed** | Checks that came out as "needs review," posted so others can look closer, with votes and discussion. See [FEED.md](FEED.md). |
+
+Everything runs in your browser. It reads public data from the XRPL server you choose, a website's own wallet file when you search by website, and the feed from GitHub. It never asks for keys and posts nothing by itself: sharing to the feed opens GitHub's form, and only you can submit it. Camera pictures stay on your device. No install and no tracking; you need a GitHub account only to post, vote or comment.
+
+**The feed shows findings, never verdicts.** Posts use the tool's own neutral wording, only checks where a wallet's signs add up to "needs review" can be posted, labels you typed are left out, and a wallet's owner can answer from the wallet itself in a way nobody can fake ([how](FEED.md#replying-as-the-wallet-owner)).
 
 ## How it's been tested
 
 `npm install && npm test` runs:
 
-- **The attack suite:** 26 attacks, all blocked. Crafted wallet histories that try to slip past it, break it, frame an honest wallet, or slip web code into the report: peel chains, dust floods, hopping between assets, spoofed flags, splitting payments to stay under limits (structuring), padding, and special-name tricks.
-- **8 honest checks:** normal activity isn't flagged, and real warning signs still are.
+- **The attack suite:** 63 attacks, all blocked. Crafted wallet histories that try to slip past it, break it, frame an honest wallet, or slip web code into the report: peel chains, dust floods, hopping between assets, spoofed flags, splitting payments to stay under limits (structuring), padding, and special-name tricks. Plus the feed, website search, directory and QR codes: booby-trapped posts and wallet files, fake owner replies, look-alike websites, redirects to another site, codes that carry links or two wallets, and busy servers.
+- **20 honest checks:** normal activity isn't flagged, real warning signs still are, and each way in works.
+- **Live runs:** the public page is driven in a real browser against XRPL Mainnet, real websites and real QR pictures before each release.
 
 It has also been checked against random histories, timed against floods of data (a large check went from 23 seconds to under a fifth of a second), and compared result-for-result against its earlier version after every speed-up.
 
 ## Where this can go next
 
-- Mirrors of public budgets and spending, checked automatically.
-- More checks: vote-buying patterns, AMM and DEX wash trading, token-issuer behavior.
+- An alert when a wallet's settings change: control handed to a new key, or protections switched off.
+- Follow the money: start from a known thief's address, trace each hop, and flag when funds reach an exchange or a bridge.
 - Saved watchlists and alerts when a watched wallet changes.
-- A shared, reviewed record of confirmed findings, with a right of reply for every organization named.
+- Mirrors of public budgets and spending, checked automatically.
+- More organizations in the directory, and requests checked automatically.
 - Running as an independent nonprofit watchdog.
 
 ## Part of XRPL Building Blocks

@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'unsafe-inline'; connect-src 'self' https: wss:; img-src 'self' data: blob:; media-src blob: mediastream:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Ledger Watch — open red-flag checks for XRPL wallets</title>
 <script src="https://cdn.jsdelivr.net/npm/xrpl@5.4.0/build/xrpl-latest-min.js" integrity="sha384-YL7/jSYAsUdlKX8PwQYBQN4l3B3FvV0nKnIcwuBLubge/EgV3bcXJ/o0NPf5wN45" crossorigin="anonymous"></script>
@@ -30,6 +31,18 @@
   .mono{font-family:ui-monospace,Menlo,monospace;font-size:12px}
   h2{font-size:18px;margin:22px 0 6px} .muted{color:var(--soft);font-size:13.5px}
   footer{color:var(--soft);font-size:12.5px;padding:24px 0 40px}
+  .tabs{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 2px} .tabs button{background:#fff;color:var(--ink);border:1px solid var(--line);padding:8px 14px;font-size:14px} .tabs button.on{background:var(--teal);color:#fff;border-color:var(--teal)}
+  form.inline{display:flex;gap:8px;margin-top:10px} form.inline input{flex:1;min-width:0}
+  .ghostbtn{display:inline-block;font-weight:600;border:1px solid var(--line);border-radius:99px;padding:10px 18px;cursor:pointer;background:#fff;color:var(--ink);font-size:15px;margin:0;text-decoration:none}
+  .ghostbtn.small,button.small{padding:6px 12px;font-size:13px}
+  #qrVideo{width:100%;max-width:420px;border-radius:12px;margin-top:12px;background:#000;display:block}
+  .post{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:10px 0;background:#fff;display:flex;gap:12px}
+  .votes{min-width:44px;text-align:center;color:var(--soft);font-size:12px} .votes b{display:block;font-size:18px;color:var(--ink)}
+  .post h4{margin:0 0 2px;font-size:15.5px;overflow-wrap:anywhere} .found{white-space:pre-line;font-size:13.5px;margin:6px 0;overflow-wrap:anywhere}
+  .chip{display:inline-block;font-size:11.5px;padding:1px 8px;border-radius:99px;background:var(--bg);margin:2px 4px 2px 0}
+  .chip.ok{background:#e3f3ef;color:var(--teal)} .chip.warn{background:#fff4e5;color:var(--amber)}
+  .sort.on{border-color:var(--teal)!important;color:var(--teal)!important}
+  .reply{background:#eef7f4;border-radius:8px;padding:8px 10px;margin-top:8px;font-size:13px}
 </style>
 </head>
 <body>
@@ -40,6 +53,64 @@
 </header>
 <div class="strip"><b>A flag means "look closer," never "fraud."</b> One warning sign is only a note; a wallet is marked "needs review" only when several signs add up. Every flag comes with the ledger data behind it, and plenty of honest activity trips one (exchanges, payroll, shared custodians). A person must look before anyone draws a conclusion, and no flag counts against anyone by itself.</div>
 
+<nav class="tabs" role="tablist" aria-label="Ways to start">
+  <button role="tab" id="tb-check" class="on" onclick="showTab('check')">Check wallets</button>
+  <button role="tab" id="tb-site" onclick="showTab('site')">Find by website</button>
+  <button role="tab" id="tb-dir" onclick="showTab('dir')">Directory</button>
+  <button role="tab" id="tb-qr" onclick="showTab('qr')">Scan a QR code</button>
+  <button role="tab" id="tb-feed" onclick="showTab('feed')">Community feed</button>
+</nav>
+
+<section id="tab-site" hidden>
+<div class="panel">
+  <h2 style="margin-top:0">Find an organization's wallets by its website</h2>
+  <p class="muted">Type the website of a charity, business or group. Many publish their XRPL wallets in a small file on their own site; Ledger Watch reads it and then checks each wallet on the ledger.</p>
+  <form class="inline" onsubmit="findBySite();return false">
+    <input id="siteIn" placeholder="example.org" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="260">
+    <button id="siteBtn" type="submit">Find wallets</button>
+  </form>
+  <div id="siteOut"></div>
+</div>
+</section>
+
+<section id="tab-dir" hidden>
+<div class="panel">
+  <h2 style="margin-top:0">Directory of organizations</h2>
+  <p class="muted">Organizations and the wallets their own websites list. Each entry shows how strongly it's confirmed, and you can re-check it live. Being listed isn't an endorsement.</p>
+  <input id="dirIn" placeholder="Search by name or website" oninput="renderDirectory()" autocomplete="off" maxlength="100">
+  <div id="dirOut"><p class="muted">Loading…</p></div>
+  <p class="muted" style="margin-top:12px">Is your organization on the XRPL? <a id="dirAdd" target="_blank" rel="noopener">Ask to be added</a>. Entries are added only when your website lists your wallets.</p>
+</div>
+</section>
+
+<section id="tab-qr" hidden>
+<div class="panel">
+  <h2 style="margin-top:0">Scan a donation or payment QR code</h2>
+  <p class="muted">Before you give, point your camera at the QR code (or pick a photo of it). Ledger Watch reads which wallet it pays and checks that wallet. It never opens links from a code and never sends anything.</p>
+  <div class="btns">
+    <button id="camBtn" onclick="startCamera()">Use the camera</button>
+    <button class="ghost" onclick="stopCamera()">Stop</button>
+    <label class="ghostbtn" for="qrFile">Pick a photo<input id="qrFile" type="file" accept="image/*" onchange="scanPhoto(this)" hidden></label>
+  </div>
+  <video id="qrVideo" playsinline muted hidden></video>
+  <div id="qrOut" class="status"></div>
+</div>
+</section>
+
+<section id="tab-feed" hidden>
+<div class="panel">
+  <h2 style="margin-top:0">Community feed</h2>
+  <p class="muted">Checks that raised flags, posted by people so others can look closer. Posts show what the ledger showed, never a verdict. Re-run any check yourself, read the wallet owner's reply if they posted one on the ledger, and vote or discuss on GitHub. <a href="https://github.com/Ledger-watch/ledger-watch/blob/main/FEED.md" target="_blank" rel="noopener">Feed rules</a></p>
+  <div class="btns" style="margin-top:6px">
+    <button class="ghost sort on" id="so-top" onclick="setFeedSort('top')">Top</button>
+    <button class="ghost sort" id="so-new" onclick="setFeedSort('new')">New</button>
+    <button class="ghost sort" id="so-active" onclick="setFeedSort('active')">Most discussed</button>
+  </div>
+  <div id="feedOut"><p class="muted">Loading…</p></div>
+</div>
+</section>
+
+<section id="tab-check">
 <div class="panel">
   <label for="addrs">Wallet addresses to check together (one per line, with an optional label). Add <b>#exchange</b> for a known exchange, <b>#recurring</b> for a landlord or payroll account, or <b>#disaster</b> for a wallet raising for a declared disaster.</label>
   <textarea id="addrs" placeholder="rXXXXXXXX… Program fund&#10;rYYYYYYYY… Lumber supplier&#10;rZZZZZZZZ… Builder"></textarea>
@@ -60,6 +131,7 @@
 </div>
 
 <div id="report"></div>
+<div id="postBox"></div>
 
 <div class="panel">
   <h2 style="margin-top:0">What it checks</h2>
@@ -67,7 +139,9 @@
   <p class="muted" style="margin-top:10px">These are the ledger half of fraud detection. The other half is the physical world: permits and city inspections, addresses inside the declared disaster area, invoices from established upstream suppliers, identity checks, and people who go and look. A clean report here doesn't prove a program is honest. It means nothing in the money trail stood out.</p>
 </div>
 
-<footer>Ledger Watch · open source (Apache-2.0) · part of XRPL Building Blocks, usable on any XRPL wallets. Reads public data from the server you choose; nothing is stored or sent anywhere else.</footer>
+</section>
+
+<footer>Ledger Watch · open source (Apache-2.0) · part of XRPL Building Blocks, usable on any XRPL wallets. It reads public data from the XRPL server you choose, a website's own wallet file when you search by website, and the community feed from GitHub. It never asks for keys and posts nothing by itself: sharing to the feed happens on GitHub, only if you choose. Camera pictures stay on your device.</footer>
 </div>
 
 <script>
@@ -358,14 +432,15 @@ async function runLive(){
   if(!addrs.length){ $("status").textContent="Paste at least one XRPL address (starts with r)."+skipNote; return; }
   if(typeof xrpl==="undefined"){ $("status").textContent="xrpl.js didn't load. Open this file in a normal browser tab."; return; }
   const net=$("net").value; EXPLORER=net.includes("altnet")?"https://testnet.xrpl.org":"https://livenet.xrpl.org";
-  const btn=$("runBtn"); btn.disabled=true; const c=new xrpl.Client(net,{timeout:40000});
+  const btn=$("runBtn"); btn.disabled=true; lastLive=null; if($("postBox")) $("postBox").innerHTML=""; const c=new xrpl.Client(net,{timeout:40000});
   try{
     $("status").textContent="Connecting…"; await c.connect();
     const wallets=Object.create(null);
     for(const [i,a] of addrs.entries()){ $("status").textContent=`Reading wallet ${i+1} of ${addrs.length}…`; wallets[a]=await fetchWallet(c,a,+$("maxTx").value||400); }
     $("status").textContent="Checking counterparties…";
     const destFlags=await fetchDestFlags(c,wallets);
-    report({wallets,destFlags,labels,tags,bigVol:+$("bigVol").value||10000,source:net});
+    lastLive=null; report({wallets,destFlags,labels,tags,bigVol:+$("bigVol").value||10000,source:net});
+    lastLive={addrs:[...addrs],net:$("net").selectedOptions[0].textContent.slice(0,60)}; showPostOption();
     $("status").textContent=`Done. Read ${Object.values(wallets).reduce((s,w)=>s+w.payments.length,0)} payments from ${addrs.length} wallets.`+skipNote;
   }catch(e){ $("status").textContent="Couldn't read the ledger: "+(e&&e.message||e); }
   finally{ btn.disabled=false; try{ await c.disconnect(); }catch(_){} }
@@ -431,9 +506,329 @@ function demoData(){
   const tags={exchange:new Set(),recurring:new Set([land]),disaster:new Set([camp])};
   return {wallets,destFlags:{[A.ex]:LSF_REQUIRE_DEST_TAG},labels,tags,bigVol:50000,source:"sample data (made up)",now};
 }
-function runDemo(){ EXPLORER="https://testnet.xrpl.org"; report(demoData()); $("status").textContent="Sample data: a made-up rebuild network. Evidence links won't open because these transactions don't exist."; }
+function runDemo(){ lastLive=null; if($("postBox")) $("postBox").innerHTML=""; EXPLORER="https://testnet.xrpl.org"; report(demoData()); $("status").textContent="Sample data: a made-up rebuild network. Evidence links won't open because these transactions don't exist."; }
 
 $("checkList").innerHTML=CHECKS.map(([,t,w])=>`<tr><td><b>${t}</b></td><td>${w}</td></tr>`).join("");
+
+/* ================= tabs and shared helpers for the easier ways in ================= */
+const TABS=["check","site","dir","qr","feed"];
+const FEED_REPO="Ledger-watch/ledger-watch";
+const ISSUE_URL_RE=/^https:\/\/github\.com\/ledger-watch\/ledger-watch\/issues\/\d{1,7}$/i;
+const JSQR_SRC="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js", JSQR_SRI="sha384-b5Ya4Bq3qCyz39m2ISh+4DxjAIljdeFwK/BsXLuj9gugaNwAcj/ia15fxNZL9Nlx";
+const REPLY_MEMO_TYPE="ledger-watch/reply";
+let feedLoaded=false, feedItems=[], feedSort="top", dirLoaded=false, dirEntries=[], lastLive=null;
+
+function showTab(t){
+  if(!TABS.includes(t)) t="check";
+  for(const x of TABS){ $("tab-"+x).hidden=x!==t; const b=$("tb-"+x); b.classList.toggle("on",x===t); b.setAttribute("aria-selected",String(x===t)); }
+  if(t!=="qr") stopCamera();
+  if(t==="feed"&&!feedLoaded) loadFeed();
+  if(t==="dir"&&!dirLoaded) loadDirectory();
+  try{ history.replaceState(null,"",t==="check"?location.pathname:"#"+t); }catch(_){}
+}
+/* put wallets into the checker and run it: labels are cleaned so they can't add tags or extra lines */
+function useAddresses(list,note){
+  const clean=list.filter(x=>x&&xrpl.isValidClassicAddress(x.address)).slice(0,25);
+  if(!clean.length) return;
+  $("addrs").value=clean.map(x=>x.address+(x.label?" "+String(x.label).replace(/[#\r\n\t]/g," ").replace(/\s+/g," ").trim().slice(0,40):"")).join("\n");
+  showTab("check"); $("status").textContent=note||""; runLive();
+}
+function netKind(){ return $("net").value.includes("altnet")?"test":"main"; }
+function hexToText(h){
+  h=String(h||""); if(!/^([0-9A-Fa-f]{2}){1,2048}$/.test(h)) return null;
+  try{ return new TextDecoder("utf-8",{fatal:true}).decode(new Uint8Array(h.match(/../g).map(x=>parseInt(x,16)))); }catch(_){ return null; }
+}
+async function withClient(fn){
+  const c=new xrpl.Client($("net").value,{timeout:40000}); await c.connect();
+  try{ return await fn(c); } finally{ try{ await c.disconnect(); }catch(_){} }
+}
+function explorerFor(){ return netKind()==="test"?"https://testnet.xrpl.org":"https://livenet.xrpl.org"; }
+function addrLink(a){ return xrpl.isValidClassicAddress(a)?`<a class="mono" href="${explorerFor()}/accounts/${a}" target="_blank" rel="noopener">${esc(short(a))}</a>`:`<code>${esc(String(a).slice(0,12))}</code>`; }
+
+/* ================= find by website ================= */
+/* A website is read as a plain host name. Lookalike letters (shown as xn--) get a warning; IP numbers, ports,
+   passwords in the address and local names are refused. */
+function normDomain(input){
+  let s=String(input||"").trim().toLowerCase(); if(!s||s.length>260) return null;
+  if(!/^[a-z][a-z0-9+.-]*:\/\//.test(s)) s="https://"+s;
+  let u; try{ u=new URL(s); }catch(_){ return null; }
+  if(!/^https?:$/.test(u.protocol)||u.username||u.password||u.port) return null;
+  const h=u.hostname.replace(/\.$/,"");
+  if(!/^[a-z0-9.-]+$/.test(h)||!/\.[a-z][a-z0-9-]*$|\.xn--[a-z0-9-]+$/.test(h)||/(^|\.)(localhost|local|internal|lan|home)$/.test(h)||h.length>253) return null;
+  return {host:h,bare:h.replace(/^www\./,""),idn:h.split(".").some(p=>p.startsWith("xn--"))};
+}
+/* the [[ACCOUNTS]] part of an xrp-ledger.toml: only real addresses for the network being read */
+function tomlAccounts(txt,kind){
+  const out=[]; let sec="";
+  for(const raw of String(txt).slice(0,262144).split(/\r?\n/).slice(0,5000)){
+    const l=raw.trim(); if(!l||l.startsWith("#")) continue;
+    const h=l.match(/^(\[\[?)\s*([A-Za-z_]+)\s*\]\]?\s*(#.*)?$/);
+    if(h){ sec=h[2].toUpperCase(); if(sec==="ACCOUNTS"&&h[1]==="[[") out.push({}); continue; }
+    if(sec!=="ACCOUNTS"||!out.length) continue;
+    const m=l.match(/^(address|desc|network)\s*=\s*"([^"\\]{0,300})"/i); if(m) out[out.length-1][m[1].toLowerCase()]=m[2];
+  }
+  const seen=new Set();
+  return out.filter(a=>{
+    if(!a.address||!xrpl.isValidClassicAddress(a.address)||seen.has(a.address)) return false;
+    const n=(a.network||"main").toLowerCase(); if(kind==="test"?!/test/.test(n):!/^main/.test(n)) return false;
+    seen.add(a.address); return true;
+  }).slice(0,50);
+}
+async function fetchToml(host){
+  const ctl=new AbortController(), t=setTimeout(()=>ctl.abort(),10000);
+  try{
+    const r=await fetch(`https://${host}/.well-known/xrp-ledger.toml`,{signal:ctl.signal,redirect:"follow",credentials:"omit",referrerPolicy:"no-referrer",cache:"no-store"});
+    if(!r.ok) return {error:`the site answered "${r.status}"`};
+    // a file that redirects to another site isn't that site speaking
+    if(r.redirected){ let fh=""; try{ fh=new URL(r.url).hostname.replace(/^www\./,""); }catch(_){} if(fh!==host.replace(/^www\./,"")) return {error:"its file redirects to a different site"}; }
+    if((+r.headers.get("content-length")||0)>262144) return {error:"its file is too big"};
+    const txt=await r.text(); if(txt.length>262144) return {error:"its file is too big"};
+    return {txt};
+  }catch(e){ return {error:e&&e.name==="AbortError"?"the site took too long to answer":"it doesn't publish a wallet file, or doesn't let other pages read it"}; }
+  finally{ clearTimeout(t); }
+}
+/* what a wallet says about itself: its Domain field, cleaned to a bare host name */
+async function walletDomain(c,a){
+  try{
+    const r=await req(c,{command:"account_info",account:a,ledger_index:"validated"});
+    const d=hexToText(r.result.account_data.Domain||"")||"";
+    return {exists:true,domain:d.trim().toLowerCase().replace(/^[a-z]+:\/\//,"").replace(/[/?#:].*$/,"").replace(/\.$/,"").replace(/^www\./,"")};
+  }catch(e){ const m=String((e&&e.data&&e.data.error)||(e&&e.message)||e); return {exists:!/actNotFound|not found/i.test(m),domain:"",error:m}; }
+}
+/* both ways = the website lists the wallet AND the wallet names the website. One way = only the website says so. */
+function classify(listed,checks,bare){
+  return listed.map((a,i)=>{ const w=checks[i]; return {...a,w,level:!w.exists?"missing":w.domain===bare?"both":"site"}; });
+}
+async function findBySite(){
+  const out=$("siteOut"), d=normDomain($("siteIn").value), btn=$("siteBtn");
+  if(!d){ out.innerHTML=`<p class="muted">Type a website address, like <b>example.org</b>.</p>`; return; }
+  btn.disabled=true; out.innerHTML=`<p class="muted">Reading ${esc(d.host)}'s wallet file…</p>`;
+  const warn=d.idn?`<div class="strip"><b>Look-alike check:</b> this address uses letters from other alphabets (${esc(d.host)}). Scammers copy names this way. Make sure it's the site you mean.</div>`:"";
+  try{
+    let f=await fetchToml(d.host);
+    if(!f.txt&&d.host!==d.bare) f=await fetchToml(d.bare);
+    if(!f.txt&&d.host===d.bare){ const g=await fetchToml("www."+d.bare); if(g.txt) f=g; }
+    const listed=f.txt?tomlAccounts(f.txt,netKind()):[];
+    if(!listed.length){
+      const inDir=dirEntries.find(e=>e.domain===d.bare);
+      out.innerHTML=warn+`<p><b>${esc(d.bare)}</b> doesn't list any XRPL wallets we can read (${esc(f.error||"its file has no wallets for this network")}).</p>
+        <p class="muted">Organizations publish their wallets in a small file at <code>/.well-known/xrp-ledger.toml</code> on their site. Many don't yet, and some block other pages from reading it.${inDir?` It is in the <a href="#dir" onclick="showTab('dir');return false">directory</a>, checked ${esc(inDir.checked)}.`:" Try the directory, or ask them for their wallet address and paste it on the Check wallets tab."}</p>`;
+      return;
+    }
+    out.innerHTML=warn+`<p class="muted">Found ${listed.length} wallet(s). Asking the ledger what each says about itself…</p>`;
+    const checks=await withClient(async c=>{ const r=[]; for(const a of listed) r.push(await walletDomain(c,a.address)); return r; });
+    const rows=classify(listed,checks,d.bare);
+    const both=rows.filter(r=>r.level==="both"), site=rows.filter(r=>r.level==="site"), gone=rows.filter(r=>r.level==="missing");
+    lastSite={bare:d.bare,rows:[...both,...site]};
+    out.innerHTML=warn+`<p><b>${esc(d.bare)}</b>: ${both.length} confirmed both ways, ${site.length} listed by the website only${gone.length?`, ${gone.length} not on the ledger`:""}.</p>
+      <table><thead><tr><th>Wallet</th><th>How sure</th><th>Description from the site</th></tr></thead><tbody>
+      ${rows.map(r=>`<tr><td>${addrLink(r.address)}</td><td>${r.level==="both"?`<span class="chip ok">Confirmed both ways</span>`:r.level==="site"?`<span class="chip warn">Website says so</span>${r.w.domain?` <span class="muted">(the wallet names ${esc(r.w.domain.slice(0,60))})</span>`:""}`:`<span class="chip">Not on the ledger</span>`}</td><td>${esc((r.desc||"").slice(0,80))}</td></tr>`).join("")}
+      </tbody></table>
+      <p class="muted" style="margin-top:8px"><b>Confirmed both ways</b>: the website lists the wallet and the wallet names the website, so only the site's owner could have set it up. <b>Website says so</b>: the site lists it but the wallet doesn't point back. That's common and still the site's own word, but weaker.</p>
+      <div class="btns">${both.length+site.length?`<button onclick="checkSite()">Check ${both.length+site.length>25?"the first 25":"these"} wallets</button>`:""}</div>`;
+  }catch(e){ out.innerHTML=warn+`<p>Couldn't finish: ${esc(e&&e.message||e)}</p>`; }
+  finally{ btn.disabled=false; }
+}
+let lastSite=null;
+function checkSite(){ if(!lastSite) return; useAddresses(lastSite.rows.map(r=>({address:r.address,label:`${lastSite.bare}${r.desc?" "+r.desc:""}`})),`Wallets listed by ${lastSite.bare}.`); }
+
+/* ================= directory ================= */
+/* directory.json lives next to this page. Every entry is cleaned before use; links and labels are never trusted as HTML. */
+function cleanEntry(e){
+  if(!e||typeof e!=="object") return null;
+  const d=normDomain(e.domain); if(!d) return null;
+  const wallets=(Array.isArray(e.wallets)?e.wallets:[]).filter(w=>w&&xrpl.isValidClassicAddress(w.address)).slice(0,25).map(w=>({address:w.address,label:String(w.label||"").slice(0,60)}));
+  if(!wallets.length) return null;
+  return {name:String(e.name||d.bare).slice(0,80),domain:d.bare,kind:String(e.kind||"").slice(0,40),about:String(e.about||"").slice(0,200),
+    status:e.status==="both"?"both":"site",checked:/^\d{4}-\d{2}-\d{2}$/.test(e.checked)?e.checked:"",wallets};
+}
+async function loadDirectory(){
+  dirLoaded=true; $("dirAdd").href=`https://github.com/${FEED_REPO}/issues/new?template=add-organization.yml`;
+  try{
+    const r=await fetch("directory.json",{cache:"no-store",credentials:"omit"}); if(!r.ok) throw new Error("status "+r.status);
+    const j=await r.json(); dirEntries=(Array.isArray(j.entries)?j.entries:[]).slice(0,1000).map(cleanEntry).filter(Boolean);
+  }catch(e){ dirEntries=[]; $("dirOut").innerHTML=`<p class="muted">The directory didn't load (${esc(e&&e.message||e)}). Open the page from its website to use it.</p>`; return; }
+  renderDirectory();
+}
+function renderDirectory(){
+  if(!dirLoaded) return;
+  const q=$("dirIn").value.trim().toLowerCase().slice(0,100);
+  const list=dirEntries.filter(e=>!q||(e.name+" "+e.domain+" "+e.kind+" "+e.about).toLowerCase().includes(q));
+  $("dirOut").innerHTML=list.length?list.map(e=>{ const i=dirEntries.indexOf(e); return `<div class="post"><div style="flex:1">
+    <h4>${esc(e.name)} <span class="muted" style="font-weight:400">${esc(e.domain)}</span></h4>
+    <div>${e.kind?`<span class="chip">${esc(e.kind)}</span>`:""}${e.status==="both"?`<span class="chip ok">Confirmed both ways</span>`:`<span class="chip warn">Listed by its website</span>`}<span class="muted" style="font-size:12px">${e.checked?"checked "+esc(e.checked):""} · ${e.wallets.length} wallet(s)</span></div>
+    ${e.about?`<p class="muted" style="margin:6px 0 0">${esc(e.about)}</p>`:""}
+    <div class="btns" style="margin-top:8px"><button class="small" onclick="checkDir(${i})">Check its wallets</button><button class="ghost small" onclick="recheckDir(${i})">Re-confirm with its website now</button></div>
+  </div></div>`; }).join(""):`<p class="muted">${dirEntries.length?"Nothing matches. Try the website search instead.":"No organizations yet."}</p>`;
+}
+function checkDir(i){ const e=dirEntries[i]; if(e) useAddresses(e.wallets.map(w=>({address:w.address,label:`${e.name} ${w.label}`})),`${e.name}'s wallets, from the directory.`); }
+function recheckDir(i){ const e=dirEntries[i]; if(!e) return; $("siteIn").value=e.domain; showTab("site"); findBySite(); }
+
+/* ================= QR codes ================= */
+let camStream=null, camTimer=null;
+function stopCamera(){
+  if(camTimer){ clearTimeout(camTimer); camTimer=null; }
+  if(camStream){ for(const t of camStream.getTracks()) t.stop(); camStream=null; }
+  const v=$("qrVideo"); if(v){ v.srcObject=null; v.hidden=true; }
+}
+function loadJsQR(){
+  if(window.jsQR) return Promise.resolve();
+  return new Promise((ok,no)=>{ const s=document.createElement("script"); s.src=JSQR_SRC; s.integrity=JSQR_SRI; s.crossOrigin="anonymous"; s.onload=ok; s.onerror=()=>no(new Error("the QR reader didn't load")); document.head.appendChild(s); });
+}
+/* the phone's own QR reader when there is one, otherwise a small library checked against its known fingerprint */
+async function qrReader(){
+  if("BarcodeDetector" in window){ try{ const f=await BarcodeDetector.getSupportedFormats(); if(f.includes("qr_code")){ const bd=new BarcodeDetector({formats:["qr_code"]}); return async src=>(await bd.detect(src)).map(x=>x.rawValue); } }catch(_){} }
+  await loadJsQR();
+  const cv=document.createElement("canvas"), cx=cv.getContext("2d",{willReadFrequently:true});
+  return async src=>{ const w=src.videoWidth||src.naturalWidth||src.width, h=src.videoHeight||src.naturalHeight||src.height; if(!w||!h) return [];
+    const k=Math.min(1,1280/Math.max(w,h)); cv.width=Math.round(w*k); cv.height=Math.round(h*k); cx.drawImage(src,0,0,cv.width,cv.height);
+    const r=window.jsQR(cx.getImageData(0,0,cv.width,cv.height).data,cv.width,cv.height); return r&&r.data?[r.data]:[]; };
+}
+async function startCamera(){
+  const out=$("qrOut"); stopCamera();
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){ out.textContent="This browser can't use the camera here. Pick a photo of the code instead."; return; }
+  try{
+    out.textContent="Starting the camera…";
+    const read=await qrReader();
+    camStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment"},audio:false});
+    const v=$("qrVideo"); v.srcObject=camStream; v.hidden=false; await v.play();
+    out.textContent="Point the camera at the QR code.";
+    const tick=async()=>{ if(!camStream) return; let codes=[]; try{ codes=await read(v); }catch(_){} if(codes.length){ stopCamera(); handleQr(codes); } else camTimer=setTimeout(tick,300); };
+    tick();
+  }catch(e){ stopCamera(); out.textContent=/NotAllowed|Permission/i.test(String(e&&e.name||e))?"Camera permission was turned down. You can pick a photo of the code instead.":"Couldn't start the camera: "+(e&&e.message||e); }
+}
+async function scanPhoto(inp){
+  const f=inp.files&&inp.files[0], out=$("qrOut"); inp.value=""; if(!f) return;
+  if(f.size>25e6){ out.textContent="That picture is too big."; return; }
+  out.textContent="Reading the picture…";
+  try{ const read=await qrReader(); const img=await createImageBitmap(f); const codes=await read(img); if(img.close) img.close();
+    if(!codes.length){ out.textContent="No QR code found in that picture. Try a closer, sharper photo."; return; }
+    handleQr(codes);
+  }catch(e){ out.textContent="Couldn't read the picture: "+(e&&e.message||e); }
+}
+/* every XRPL address in a scanned code: plain addresses, X-addresses (which carry a tag), and wallet links */
+function addressesFromText(t){
+  t=String(t||"").slice(0,4096); const found=[];
+  const add=(a,tag)=>{ const f=found.find(x=>x.address===a); if(!f) found.push({address:a,tag}); else if(f.tag==null&&tag!=null) f.tag=tag; };
+  for(const m of t.matchAll(/(?<![1-9A-HJ-NP-Za-km-z])X[1-9A-HJ-NP-Za-km-z]{46}(?![1-9A-HJ-NP-Za-km-z])/g)){ try{ if(xrpl.isValidXAddress(m[0])){ const r=xrpl.xAddressToClassicAddress(m[0]); add(r.classicAddress,r.tag===false?null:r.tag); } }catch(_){} }
+  for(const m of t.matchAll(/(?<![1-9A-HJ-NP-Za-km-z])r[1-9A-HJ-NP-Za-km-z]{24,34}(?![1-9A-HJ-NP-Za-km-z])/g)) if(xrpl.isValidClassicAddress(m[0])) add(m[0],null);
+  const dt=t.match(/[?&](?:dt|tag|destinationtag|destination_tag)=(\d{1,10})\b/i);
+  if(dt&&found.length===1&&found[0].tag==null&&+dt[1]<=4294967295) found[0].tag=+dt[1];
+  return found.slice(0,10);
+}
+let lastQr=[];
+function handleQr(codes){
+  const out=$("qrOut"), text=codes.join("\n"), found=addressesFromText(text); lastQr=found;
+  let host=""; const um=text.match(/https?:\/\/([^/\s?#]{1,120})/i); if(um){ try{ host=new URL(um[0]).hostname; }catch(_){} }
+  if(!found.length){
+    out.innerHTML=`<p><b>No XRPL wallet address in this code.</b>${host?` It opens a link to <b>${esc(host)}</b>. Ledger Watch doesn't open links from codes; be careful with links that ask for keys or a "verification" payment.`:""}</p><p class="muted">What the code says: <code>${esc(text.slice(0,160))}${text.length>160?"…":""}</code></p>`;
+    return;
+  }
+  out.innerHTML=`${found.length>1?`<div class="strip"><b>This code holds ${found.length} different wallets.</b> A donation code normally pays one. Ask the organization which one is theirs.</div>`:""}
+    <p>This code pays: ${found.map(f=>`${addrLink(f.address)}${f.tag!=null?` <span class="muted">(destination tag ${esc(f.tag)})</span>`:""}`).join(", ")}</p>
+    ${host?`<p class="muted">It also points to <b>${esc(host)}</b>. Ledger Watch didn't open it.</p>`:""}
+    <div class="btns"><button onclick="checkQr()">Check ${found.length>1?"these wallets":"this wallet"}</button></div>
+    <p class="muted">A destination tag usually means the wallet belongs to an exchange or a payment service that sorts deposits by tag.</p>`;
+}
+function checkQr(){ if(lastQr.length) useAddresses(lastQr.map(f=>({address:f.address,label:"From a QR code"})),"Wallet(s) from the QR code you scanned."); }
+
+/* ================= community feed ================= */
+/* Posts are GitHub issues with the "feed" label: free, open, and moderated in the open. Everything shown here is
+   treated as plain text; only links to this repository's own issues and to the explorer are made. */
+function sections(body){
+  const out={}; let cur=null;
+  for(const line of String(body||"").slice(0,20000).split(/\r?\n/)){ const h=line.match(/^###\s+(.{1,80})$/); if(h){ cur=h[1].trim().toLowerCase(); out[cur]=""; continue; } if(cur!=null) out[cur]+=line+"\n"; }
+  for(const k in out) out[k]=out[k].replace(/^```\w*\s*$/gm,"").trim().replace(/^_No response_$/,"");
+  return out;
+}
+function parsePost(i){
+  if(!i||typeof i!=="object"||i.pull_request) return null;
+  const labels=(Array.isArray(i.labels)?i.labels:[]).map(l=>String(l&&l.name||"").toLowerCase());
+  if(labels.includes("removed")) return null;
+  const s=sections(i.body), addrs=[];
+  for(const m of (s["wallet addresses"]||"").matchAll(/(?<![1-9A-HJ-NP-Za-km-z])r[1-9A-HJ-NP-Za-km-z]{24,34}(?![1-9A-HJ-NP-Za-km-z])/g)) if(xrpl.isValidClassicAddress(m[0])&&!addrs.includes(m[0])) addrs.push(m[0]);
+  if(!addrs.length) return null;
+  const num=Number.isInteger(i.number)&&i.number>0?i.number:0;
+  return {num,title:String(i.title||"").slice(0,140),url:ISSUE_URL_RE.test(String(i.html_url||""))?String(i.html_url):"",
+    user:String(i.user&&i.user.login||"").replace(/[^A-Za-z0-9-]/g,"").slice(0,39),created:String(i.created_at||"").slice(0,10),
+    votes:Math.max(0,Math.min(1e6,+(i.reactions&&i.reactions["+1"])||0)),comments:Math.max(0,Math.min(1e6,+i.comments||0)),
+    cleared:labels.includes("cleared"),closed:i.state==="closed",addrs:addrs.slice(0,25),
+    found:(s["what the check found"]||"").slice(0,700),network:(s["network"]||"").slice(0,60),notes:(s["anything else (optional)"]||"").slice(0,400)};
+}
+async function loadFeed(){
+  feedLoaded=true; const out=$("feedOut"); out.innerHTML=`<p class="muted">Loading posts…</p>`;
+  try{
+    const r=await fetch(`https://api.github.com/repos/${FEED_REPO}/issues?labels=feed&state=all&per_page=100`,{headers:{Accept:"application/vnd.github+json"},credentials:"omit",referrerPolicy:"no-referrer",cache:"no-store"});
+    if(r.status===403||r.status===429){ out.innerHTML=`<p class="muted">GitHub limits how often one visitor can read the feed. Try again in a few minutes, or <a href="https://github.com/${FEED_REPO}/issues?q=label%3Afeed" target="_blank" rel="noopener">read it on GitHub</a>.</p>`; feedLoaded=false; return; }
+    if(!r.ok) throw new Error("GitHub answered "+r.status);
+    const j=await r.json(); feedItems=(Array.isArray(j)?j:[]).slice(0,100).map(parsePost).filter(Boolean);
+    renderFeed();
+  }catch(e){ feedLoaded=false; out.innerHTML=`<p class="muted">The feed didn't load (${esc(e&&e.message||e)}). <a href="#" onclick="loadFeed();return false">Try again</a>.</p>`; }
+}
+function setFeedSort(s){ feedSort=s; for(const k of ["top","new","active"]) $("so-"+k).classList.toggle("on",k===s); renderFeed(); }
+function renderFeed(){
+  const out=$("feedOut"); if(!feedLoaded) return;
+  const list=[...feedItems].sort(feedSort==="new"?(a,b)=>b.num-a.num:feedSort==="active"?(a,b)=>b.comments-a.comments||b.num-a.num:(a,b)=>b.votes-a.votes||b.comments-a.comments||b.num-a.num);
+  out.innerHTML=(list.length?list.map(p=>{ const i=feedItems.indexOf(p); return `<div class="post"><div class="votes"><b>${p.votes}</b>votes</div><div style="flex:1;min-width:0">
+    <h4>${esc(p.title)}</h4>
+    <div class="muted" style="font-size:12.5px">${p.num?"#"+p.num+" · ":""}${p.user?"posted by "+esc(p.user)+" · ":""}${esc(p.created)}${p.network?" · "+esc(p.network):""} · ${p.comments} comment(s)
+      ${p.cleared?`<span class="chip ok">Cleared</span>`:p.closed?`<span class="chip">Closed</span>`:`<span class="chip warn">Open for review</span>`}</div>
+    <div style="margin-top:6px">${p.addrs.map(addrLink).map(x=>`<span class="chip">${x}</span>`).join("")}</div>
+    ${p.found?`<div class="found">${esc(p.found)}</div>`:""}
+    ${p.notes?`<div class="found muted">${esc(p.notes)}</div>`:""}
+    <div id="reply-${i}"></div>
+    <div class="btns" style="margin-top:8px"><button class="small" onclick="rerunPost(${i})">Re-run this check</button><button class="ghost small" onclick="ownerReply(${i})">Owner's reply on the ledger</button>${p.url?`<a class="ghostbtn small" href="${p.url}" target="_blank" rel="noopener">Vote or discuss</a>`:""}</div>
+  </div></div>`; }).join(""):`<p class="muted">No posts yet. Run a check on the Check wallets tab; if a wallet comes out as needs review, you can post it here.</p>`)
+  +`<p class="muted" style="margin-top:10px">Posts and votes live on GitHub, so anyone can see who posted and every change. Posts that accuse people, guess at motives or share private details are removed.</p>`;
+}
+function rerunPost(i){ const p=feedItems[i]; if(p) useAddresses(p.addrs.map(a=>({address:a,label:p.num?`feed #${p.num}`:""})),`Re-running the check from feed post ${p.num?"#"+p.num:""}. Look at the evidence yourself.`); }
+/* A wallet owner replies by sending any transaction FROM the flagged wallet with a memo of type "ledger-watch/reply"
+   and data "#<post number> <reply>". Only the key holder can send from the wallet, so a reply can't be faked. */
+async function findOwnerReplies(c,addrs,num){
+  const out=[];
+  for(const a of addrs.slice(0,10)){
+    const r=await req(c,{command:"account_tx",account:a,limit:200,forward:false});
+    for(const t of r.result.transactions||[]){
+      const tx=t.tx_json||t.tx; if(!tx||tx.Account!==a||!Array.isArray(tx.Memos)||t.validated===false) continue;
+      if(!t.meta||t.meta.TransactionResult!=="tesSUCCESS") continue;
+      for(const m of tx.Memos.slice(0,8)){ const mm=m&&m.Memo||{}; if(hexToText(mm.MemoType)!==REPLY_MEMO_TYPE) continue;
+        const data=hexToText(mm.MemoData)||""; const mt=data.match(/^#(\d{1,7})\s+([\s\S]{1,1000})$/);
+        if(mt&&+mt[1]===num) out.push({address:a,text:mt[2].slice(0,500),hash:t.hash||tx.hash,date:t.close_time_iso?String(t.close_time_iso).slice(0,10):""}); }
+    }
+  }
+  return out;
+}
+async function ownerReply(i){
+  const p=feedItems[i], box=$("reply-"+i); if(!p||!box) return;
+  if(!p.num){ box.innerHTML=`<div class="reply">This post has no number to reply to.</div>`; return; }
+  box.innerHTML=`<div class="reply">Looking for a reply sent from the flagged wallets…</div>`;
+  try{
+    const rs=await withClient(c=>findOwnerReplies(c,p.addrs,p.num));
+    EXPLORER=explorerFor();
+    box.innerHTML=rs.length?rs.map(r=>`<div class="reply"><b>Reply from the wallet's owner</b> (${addrLink(r.address)}, ${esc(r.date)}, ${txLink(r.hash)}):<div class="found">${esc(r.text)}</div></div>`).join("")
+      :`<div class="reply">No reply on the ledger in each wallet's latest 200 transactions. <a href="https://github.com/${FEED_REPO}/blob/main/FEED.md#replying-as-the-wallet-owner" target="_blank" rel="noopener">How an owner replies</a></div>`;
+  }catch(e){ box.innerHTML=`<div class="reply">Couldn't read the ledger: ${esc(e&&e.message||e)}</div>`; }
+}
+/* After a live check, the findings can be posted. Nothing is sent from this page: it opens GitHub's form, filled in
+   with the tool's own wording, and the person decides there. Sample data can't be posted. */
+function postLink(){
+  if(!lastLive||!lastReport) return "";
+  const flags=(lastReport.flags||[]).filter(f=>f.id!=="history_incomplete"); if(!flags.length) return "";
+  const unlabel=t=>{ t=String(t); for(const w of lastReport.wallets) if(w.label) t=t.split(`${w.label} (${short(w.address)})`).join(short(w.address)).split(w.label).join(short(w.address)); return t; };
+  const nRev=lastReport.wallets.filter(w=>w.needsReview).length;
+  if(!nRev) return "";   // single notes aren't posted: only a wallet whose signs add up to "needs review"
+  const title=`Look closer: ${nRev} wallet(s) need review, out of ${lastLive.addrs.length} checked`;
+  const found=flags.slice(0,20).map(f=>`- ${f.level==="review"?"Needs review":"Note"}: ${unlabel(f.title).slice(0,160)}`).join("\n")+`\n\nChecked ${lastReport.generated.slice(0,10)} with Ledger Watch. A flag means "look closer," not proof of wrongdoing.`;
+  const q=new URLSearchParams({template:"finding.yml",title,addresses:lastLive.addrs.join("\n"),found,network:lastLive.net});
+  return `https://github.com/${FEED_REPO}/issues/new?`+q.toString().slice(0,7500);
+}
+function showPostOption(){
+  const el=$("postBox"); if(!el) return; const href=postLink();
+  el.innerHTML=href?`<div class="panel"><h2 style="margin-top:0">Share with the community feed?</h2>
+    <p class="muted">This opens GitHub's form with the wallets and flags filled in, in the tool's neutral wording. You need a free GitHub account, and your GitHub username shows on the post. Nothing is posted until you press Submit there. Don't add guesses about people or anything private.</p>
+    <a class="ghostbtn" href="${esc(href)}" target="_blank" rel="noopener">Post to the feed on GitHub</a></div>`:"";
+}
+window.addEventListener("load",()=>{ const t=location.hash.slice(1); if(TABS.includes(t)&&t!=="check") showTab(t); });
 </script>
 </body>
 </html>

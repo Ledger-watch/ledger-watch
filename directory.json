@@ -1,0 +1,128 @@
+{
+  "about": "Organizations whose own websites list their XRPL wallets. Re-checked with scripts/verify-directory.mjs. Being listed is not an endorsement.",
+  "updated": "2026-12-14",
+  "entries": [
+    {
+      "name": "Ripple",
+      "domain": "ripple.com",
+      "kind": "Company",
+      "about": "Payments and XRPL infrastructure company. Wallets listed on ripple.com.",
+      "wallets": [
+        {
+          "address": "r9NpyVfLfUG8hatuCCHKzosyDtKnBdsEN3",
+          "label": "Ripple Escrow Wallet #01"
+        },
+        {
+          "address": "r9UUEXn3cx2seufBkDa8F86usfjWM6HiYp",
+          "label": "Ripple Escrow Wallet #02"
+        },
+        {
+          "address": "rB3WNZc45gxzW31zxfXdkx8HusAhoqscPn",
+          "label": "Ripple Escrow Wallet #03"
+        },
+        {
+          "address": "rDdXiA3M4mYTQ4cFpWkVXfc2UaAXCFWeCK",
+          "label": "Ripple Escrow Wallet #04"
+        },
+        {
+          "address": "rKDvgGUsNPZxsgmoemfrgXPS2Not4co2op",
+          "label": "Ripple Escrow Wallet #05"
+        },
+        {
+          "address": "rKwJaGmB5Hz24Qs2iyCaTdUuL1WsEXUWy5",
+          "label": "Ripple Escrow Wallet #06"
+        },
+        {
+          "address": "rN8pqRwLYuuvY7pUHurybPC8P6rLqVsu6o",
+          "label": "Ripple Escrow Wallet #07"
+        },
+        {
+          "address": "rNASJdZjY9dToHnNURi3HAUku3duPwbtD1",
+          "label": "Ripple Escrow Wallet #08"
+        },
+        {
+          "address": "rU9qmGM4Y6WWDhiNzkwVKBwwatcoE7YL1T",
+          "label": "Ripple Escrow Wallet #09"
+        },
+        {
+          "address": "rfWPPQBYqYmoFMdVnjzXCagJbz5uajSBXL",
+          "label": "Ripple Escrow Wallet #10"
+        },
+        {
+          "address": "rh2EsAe2xVE71ZBjx7oEL2zpD4zmSs3sY9",
+          "label": "Ripple Escrow Wallet #11"
+        },
+        {
+          "address": "rhEwsCWDCVxDiKxGJAKM6VuXC8EFtJP5gQ",
+          "label": "Ripple Escrow Wallet #12"
+        },
+        {
+          "address": "rncKvRcdDq9hVJpdLdTcKoxsS3NSkXsvfM",
+          "label": "Ripple Escrow Wallet #13"
+        },
+        {
+          "address": "rp6aTJmW3nq1aKt3Jmuz4DPRxksT5PBjpH",
+          "label": "Ripple Escrow Wallet #14"
+        },
+        {
+          "address": "rsjFB8mPWqiZgPUaVh8XYqdfa59PE2d5LG",
+          "label": "Ripple Escrow Wallet #15"
+        },
+        {
+          "address": "rw2hzLZgiQ9q62KCuaTWuFHWfiX7JWg3wY",
+          "label": "Ripple Escrow Wallet #16"
+        },
+        {
+          "address": "rDqGA2GfveHypDguQ1KXrJzYymFZmKxEsF",
+          "label": "Ripple Escrow Wallet #17"
+        },
+        {
+          "address": "rGKHDyj4L6pc7DzRB6LWCR4YfZfzXj2Bdh",
+          "label": "Ripple Escrow Wallet #18"
+        },
+        {
+          "address": "rHGfmgv54kpc3QCZGRXEQKUhLPndbasbQr",
+          "label": "Ripple Escrow Wallet #19"
+        },
+        {
+          "address": "rMhkqz3DeU7GUUJKGZofusbrTwZe6bDyb1",
+          "label": "Ripple Escrow Wallet #20"
+        }
+      ],
+      "status": "site",
+      "checked": "2026-12-14"
+    },
+    {
+      "name": "Bithomp",
+      "domain": "bithomp.com",
+      "kind": "Explorer",
+      "about": "XRPL explorer and tools.",
+      "wallets": [
+        {
+          "address": "rPPHhfSQbHt1t2XPHWAK1HTcjqDg56TzZy",
+          "label": "Bithomp"
+        },
+        {
+          "address": "rKontEGtDju5MCEJCwtrvTWQQqVAw5juXe",
+          "label": "Validator"
+        }
+      ],
+      "status": "site",
+      "checked": "2026-12-14"
+    },
+    {
+      "name": "XPMarket",
+      "domain": "xpmarket.com",
+      "kind": "Marketplace",
+      "about": "XRPL trading and token marketplace.",
+      "wallets": [
+        {
+          "address": "rXPMxBeefHGxx2K7g5qmmWq3gFsgawkoa",
+          "label": ""
+        }
+      ],
+      "status": "both",
+      "checked": "2026-12-14"
+    }
+  ]
+}

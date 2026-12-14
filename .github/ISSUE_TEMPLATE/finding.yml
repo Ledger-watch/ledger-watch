@@ -1,0 +1,43 @@
+name: Post a check to the community feed
+description: Share a Ledger Watch check that raised flags so others can look closer.
+title: "Look closer: "
+labels: ["feed"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **A flag means "look closer," never "fraud."** Posts are public and show your GitHub username.
+        Keep to what the ledger shows. Don't name private people, guess at motives or share private details. Posts that do are removed. See [the feed rules](https://github.com/Ledger-watch/ledger-watch/blob/main/FEED.md).
+  - type: textarea
+    id: addresses
+    attributes:
+      label: Wallet addresses
+      description: One XRPL address per line.
+    validations:
+      required: true
+  - type: textarea
+    id: found
+    attributes:
+      label: What the check found
+      description: The flags Ledger Watch showed, in its own wording.
+    validations:
+      required: true
+  - type: input
+    id: network
+    attributes:
+      label: Network
+      placeholder: Mainnet
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else (optional)
+      description: Facts only, such as a link to the organization's public page. No personal details about private people.
+  - type: checkboxes
+    id: rules
+    attributes:
+      label: Before posting
+      options:
+        - label: I understand a flag means "look closer," not proof of wrongdoing, and I haven't accused anyone.
+          required: true
+        - label: This post has no personal details about private people.
+          required: true
