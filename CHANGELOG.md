@@ -2,6 +2,10 @@
 
 Every fix here was found by a round of deliberate attacks against the code, run after the previous round's fixes. Holes are listed only after they're fixed, and each fix comes with a test that proves it.
 
+## Live test (December 2026): busy public servers
+
+A full run of the live page against XRPL Mainnet, with real exchange wallets, found that the default server stopped the whole check within seconds: public servers limit how fast one visitor can read, and the page gave up at the first "slow down". Now it waits as long as the server asks (at most 30 seconds a time, up to 6 tries) and carries on, while real errors are still reported straight away. The faster server is now the default, and the status line says which lines were skipped (marked #exchange or #recurring, or not an address). 4 attacks in `test/busy-server.test.js`; 2 got through before the fix.
+
 ## Round 76 (December 2026): the build and publish setup
 
 A new automatic check (`test/setup-check.test.js`) runs with every test: exact dependency versions, a lockfile with an integrity hash for every package from the npm registry only, no install scripts, and a read-only test workflow with no secrets and no third-party actions. 7 kinds of tampering are caught; before this round, none of them would have been noticed.

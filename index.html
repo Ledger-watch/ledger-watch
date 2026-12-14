@@ -45,8 +45,8 @@
   <textarea id="addrs" placeholder="rXXXXXXXX… Program fund&#10;rYYYYYYYY… Lumber supplier&#10;rZZZZZZZZ… Builder"></textarea>
   <div class="row">
     <div><label for="net">Network</label><select id="net">
-      <option value="wss://xrplcluster.com">Mainnet (xrplcluster.com)</option>
-      <option value="wss://s1.ripple.com">Mainnet (s1.ripple.com)</option>
+      <option value="wss://s1.ripple.com">Mainnet (s1.ripple.com, faster)</option>
+      <option value="wss://xrplcluster.com">Mainnet (xrplcluster.com, may pause for limits)</option>
       <option value="wss://s.altnet.rippletest.net:51233">Testnet</option></select></div>
     <div><label for="maxTx">Transactions per wallet (max)</label><input id="maxTx" type="number" value="400" min="50" step="50"></div>
     <div><label for="bigVol">"Big volume" for a new wallet (units received)</label><input id="bigVol" type="number" value="10000" min="1"></div>
@@ -310,12 +310,25 @@ function analyze(data){
 }
 
 /* ================= fetch from the ledger (read-only) ================= */
+/* public servers limit how fast one visitor can read; when a server says "slow down", wait as long as it asks and try again */
+async function req(c,q,tries=6){
+  for(let i=0;;i++){
+    try{ return await c.request(q); }
+    catch(e){
+      const m=String(e&&e.message||e), w=m.match(/rate limit|slow ?down|too ?busy|tooBusy/i);
+      if(!w || i>=tries-1) throw e;
+      const ms=Math.min(30000,Math.max(1500,+(m.match(/retry in ~?(\d+)\s*ms/i)||[])[1]||3000*(i+1)));
+      const st=$("status"), was=st.textContent; st.textContent=`The server asked us to slow down; waiting ${Math.ceil(ms/1000)}s…`;
+      await new Promise(r=>setTimeout(r,ms)); st.textContent=was;
+    }
+  }
+}
 async function fetchWallet(c,addr,maxTx){
   // tiny "dust" payments don't use up the reading budget (up to 10x), so a spam flood can't easily push real history
   // out of view; if the reader still stops early, the report says so
   const payments=[]; let marker, n=0, dust=0, read=0;
   do{
-    const r=await c.request({command:"account_tx",account:addr,limit:200,marker,forward:false});
+    const r=await req(c,{command:"account_tx",account:addr,limit:200,marker,forward:false});
     for(const t of r.result.transactions||[]){ read++; const tx=t.tx_json||t.tx, p=normPayment(tx,t.meta,t.hash||(tx&&tx.hash));
       if(p && p.to===addr && p.cur==="XRP" && p.value<0.01){ dust++; continue; }
       n++; if(p) payments.push(p); }
@@ -323,7 +336,7 @@ async function fetchWallet(c,addr,maxTx){
   }while(marker && n<maxTx && read<maxTx*10);
   let funder=null, created=null, fundTx=null;
   try{
-    const f=await c.request({command:"account_tx",account:addr,limit:5,forward:true});
+    const f=await req(c,{command:"account_tx",account:addr,limit:5,forward:true});
     for(const t of f.result.transactions||[]){ const tx=t.tx_json||t.tx; if(tx && tx.TransactionType==="Payment" && tx.Destination===addr){ funder=tx.Account; fundTx=t.hash||tx.hash; created=(tx.date!=null?tx.date+RIPPLE_EPOCH:null); break; } }
   }catch(_){}
   return {payments,funder,created,fundTx,truncated:!!marker,read,dust};
@@ -333,12 +346,16 @@ async function fetchDestFlags(c,wallets){
   for(const w of Object.values(wallets)){ for(const p of w.payments) counts[p.to]=(counts[p.to]||0)+1; if(w.funder) counts[w.funder]=(counts[w.funder]||0)+1; }
   const top=Object.entries(counts).sort((a,b)=>b[1]-a[1]).slice(0,MAX_DEST_LOOKUPS).map(x=>x[0]);
   const out=Object.create(null);
-  for(const a of top){ try{ const r=await c.request({command:"account_info",account:a,ledger_index:"validated"}); out[a]=r.result.account_data.Flags||0; }catch(_){} }
+  for(const a of top){ try{ const r=await req(c,{command:"account_info",account:a,ledger_index:"validated"}); out[a]=r.result.account_data.Flags||0; }catch(_){} }
   return out;
 }
 async function runLive(){
   const {addrs,labels,tags}=parseAddrs($("addrs").value);
-  if(!addrs.length){ $("status").textContent="Paste at least one XRPL address (starts with r)."; return; }
+  const lines=$("addrs").value.split(/\n+/).map(l=>l.trim()).filter(Boolean);
+  const bad=lines.filter(l=>!/^r[1-9A-HJ-NP-Za-km-z]{24,34}(\s|$)/.test(l)).length;
+  const skipped=tags.exchange.size+tags.recurring.size;
+  const skipNote=(skipped?` Skipped ${skipped} marked #exchange or #recurring (used only as known counterparties).`:"")+(bad?` Ignored ${bad} line(s) that aren't XRPL addresses.`:"");
+  if(!addrs.length){ $("status").textContent="Paste at least one XRPL address (starts with r)."+skipNote; return; }
   if(typeof xrpl==="undefined"){ $("status").textContent="xrpl.js didn't load. Open this file in a normal browser tab."; return; }
   const net=$("net").value; EXPLORER=net.includes("altnet")?"https://testnet.xrpl.org":"https://livenet.xrpl.org";
   const btn=$("runBtn"); btn.disabled=true; const c=new xrpl.Client(net,{timeout:40000});
@@ -349,7 +366,7 @@ async function runLive(){
     $("status").textContent="Checking counterparties…";
     const destFlags=await fetchDestFlags(c,wallets);
     report({wallets,destFlags,labels,tags,bigVol:+$("bigVol").value||10000,source:net});
-    $("status").textContent=`Done. Read ${Object.values(wallets).reduce((s,w)=>s+w.payments.length,0)} payments from ${addrs.length} wallets.`;
+    $("status").textContent=`Done. Read ${Object.values(wallets).reduce((s,w)=>s+w.payments.length,0)} payments from ${addrs.length} wallets.`+skipNote;
   }catch(e){ $("status").textContent="Couldn't read the ledger: "+(e&&e.message||e); }
   finally{ btn.disabled=false; try{ await c.disconnect(); }catch(_){} }
 }
