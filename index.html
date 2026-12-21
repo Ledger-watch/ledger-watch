@@ -40,6 +40,7 @@
   .votes{min-width:44px;text-align:center;color:var(--soft);font-size:12px} .votes b{display:block;font-size:18px;color:var(--ink)}
   .post h4{margin:0 0 2px;font-size:15.5px;overflow-wrap:anywhere} .found{white-space:pre-line;font-size:13.5px;margin:6px 0;overflow-wrap:anywhere}
   .chip{display:inline-block;font-size:11.5px;padding:1px 8px;border-radius:99px;background:var(--bg);margin:2px 4px 2px 0}
+  table.facts{border-collapse:collapse;width:100%;margin:8px 0} .facts th{text-align:left;vertical-align:top;padding:6px 10px 6px 0;color:var(--soft);font-weight:600;width:30%} .facts td{padding:6px 0;border-top:1px solid var(--line)} .note{background:#fff4e5;border-radius:10px;padding:10px 12px;margin:8px 0}
   .chip.ok{background:#e3f3ef;color:var(--teal)} .chip.warn{background:#fff4e5;color:var(--amber)}
   .sort.on{border-color:var(--teal)!important;color:var(--teal)!important}
   .reply{background:#eef7f4;border-radius:8px;padding:8px 10px;margin-top:8px;font-size:13px}
@@ -59,6 +60,7 @@
   <button role="tab" id="tb-dir" onclick="showTab('dir')">Directory</button>
   <button role="tab" id="tb-qr" onclick="showTab('qr')">Scan a QR code</button>
   <button role="tab" id="tb-feed" onclick="showTab('feed')">Community feed</button>
+  <button role="tab" id="tb-acct" onclick="showTab('acct')">Look up any account</button>
 </nav>
 
 <section id="tab-site" hidden>
@@ -107,6 +109,16 @@
     <button class="ghost sort" id="so-active" onclick="setFeedSort('active')">Most discussed</button>
   </div>
   <div id="feedOut"><p class="muted">Loading…</p></div>
+</div>
+</section>
+
+<section id="tab-acct" hidden>
+<div class="panel">
+  <h2 style="margin-top:0">Look up any account</h2>
+  <p class="muted">Deeds, treasuries, escrows, token issuers, NFT makers, price feeds, credentials and trading pools are all accounts on the ledger, whoever built them. Paste one address to see who can move it, what it holds or has promised, and what changed lately, in plain words. Read-only: it never asks for keys.</p>
+  <div class="row"><input id="acctIn" placeholder="r… or X… address" autocomplete="off" spellcheck="false" maxlength="60" onkeydown="if(event.key==='Enter')lookupAccount()"><button onclick="lookupAccount()">Look up</button></div>
+  <div id="acctOut" class="status"></div>
+  <div id="watchOut"></div>
 </div>
 </section>
 
@@ -511,7 +523,7 @@ function runDemo(){ lastLive=null; if($("postBox")) $("postBox").innerHTML=""; E
 $("checkList").innerHTML=CHECKS.map(([,t,w])=>`<tr><td><b>${t}</b></td><td>${w}</td></tr>`).join("");
 
 /* ================= tabs and shared helpers for the easier ways in ================= */
-const TABS=["check","site","dir","qr","feed"];
+const TABS=["check","site","dir","qr","feed","acct"];
 const FEED_REPO="Ledger-watch/ledger-watch";
 const ISSUE_URL_RE=/^https:\/\/github\.com\/ledger-watch\/ledger-watch\/issues\/\d{1,7}$/i;
 const JSQR_SRC="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js", JSQR_SRI="sha384-b5Ya4Bq3qCyz39m2ISh+4DxjAIljdeFwK/BsXLuj9gugaNwAcj/ia15fxNZL9Nlx";
@@ -524,6 +536,7 @@ function showTab(t){
   if(t!=="qr") stopCamera();
   if(t==="feed"&&!feedLoaded) loadFeed();
   if(t==="dir"&&!dirLoaded) loadDirectory();
+  if(t==="acct") renderWatch();
   try{ history.replaceState(null,"",t==="check"?location.pathname:"#"+t); }catch(_){}
 }
 /* put wallets into the checker and run it: labels are cleaned so they can't add tags or extra lines */
@@ -828,7 +841,259 @@ function showPostOption(){
     <p class="muted">This opens GitHub's form with the wallets and flags filled in, in the tool's neutral wording. You need a free GitHub account, and your GitHub username shows on the post. Nothing is posted until you press Submit there. Don't add guesses about people or anything private.</p>
     <a class="ghostbtn" href="${esc(href)}" target="_blank" rel="noopener">Post to the feed on GitHub</a></div>`:"";
 }
-window.addEventListener("load",()=>{ const t=location.hash.slice(1); if(TABS.includes(t)&&t!=="check") showTab(t); });
+/* ================= look up any account =================
+   Wallets are one kind of account. Deeds, treasuries, escrows, token issuers, NFT makers, price feeds, credentials
+   and pools are all accounts too, built from the ledger's own features, by anyone. This reads what the ledger says
+   about ONE account: who can move it, what it has promised or holds, and what changed lately, in plain words.
+   Everything here is read from one validated ledger, so the parts of the answer agree with each other. Nothing is
+   sent, signed or stored anywhere but this browser. */
+const LSF={requireDest:0x00020000,requireAuth:0x00040000,disallowXRP:0x00080000,masterOff:0x00100000,noFreeze:0x00200000,globalFreeze:0x00400000,
+  defaultRipple:0x00800000,depositAuth:0x01000000,noNftOffers:0x04000000,noChecks:0x08000000,noChannels:0x10000000,noTrustlines:0x20000000,clawback:0x80000000};
+// addresses no one holds a key to: a "second key" set to one of these can never sign
+const BLACKHOLES=new Set(["rrrrrrrrrrrrrrrrrrrrrhoLvTp","rrrrrrrrrrrrrrrrrrrrBZbvji","rrrrrrrrrrrrrrrrrNAMEtxvNvQ","rrrrrrrrrrrrrrrrrrrn5RM1rHd"]);
+const ACCT_PAGES=10, ACCT_TX=400, ACCT_NFT_PAGES=5, RECENT_DAYS=30, WATCH_KEY="lw.watch.v1", WATCH_MAX=50;
+const ASF={1:"require a tag on payments to it",2:"only allow approved holders of its tokens",3:"ask senders not to send XRP",4:"its own key",
+  6:"give up the power to freeze its tokens",7:"freeze all its tokens",8:"let its tokens move between holders",9:"only accept money from approved senders",
+  10:"let another account mint NFTs for it",12:"refuse NFT offers",13:"refuse checks",14:"refuse payment channels",15:"refuse new token lines",16:"take tokens back from holders"};
+const rt=t=>Number.isSafeInteger(t)?new Date((t+RIPPLE_EPOCH)*1000):null;
+const day=d=>d?d.toISOString().slice(0,10):"unknown date";
+// text from the ledger is shown, never followed: control and direction-changing characters are taken out
+function ledgerText(h,max=120){ const t=hexToText(h); if(t==null) return null; return t.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g,"").slice(0,max); }
+function drops(v){ try{ const b=BigInt(String(v)); const s=(b<0n?-b:b).toString().padStart(7,"0"); const x=s.slice(0,-6).replace(/\B(?=(\d{3})+(?!\d))/g,","), f=s.slice(-6).replace(/0+$/,""); return (b<0n?"-":"")+x+(f?"."+f:"")+" XRP"; }catch(_){ return "?"; } }
+function amount(a){
+  if(typeof a==="string") return drops(a);
+  if(a&&typeof a==="object"&&a.mpt_issuance_id) return `${esc(String(a.value).slice(0,40))} of token ${esc(String(a.mpt_issuance_id).slice(0,10))}…`;
+  if(a&&typeof a==="object") return `${esc(String(a.value).slice(0,40))} ${esc(curName(a.currency))} from ${addrLink(a.issuer)}`;
+  return "?";
+}
+function toClassic(input){
+  const s=String(input||"").trim();
+  if(xrpl.isValidClassicAddress(s)) return {address:s};
+  try{ if(xrpl.isValidXAddress(s)){ const d=xrpl.xAddressToClassicAddress(s); return {address:d.classicAddress,tag:d.tag===false?null:d.tag}; } }catch(_){}
+  return null;
+}
+/* read one account from ONE validated ledger: every later read is pinned to the ledger the first one used */
+async function fetchAccount(c,addr){
+  const snap={address:addr,exists:true,objects:[],nfts:[],txs:[],partial:[]};
+  let info;
+  try{ info=await req(c,{command:"account_info",account:addr,ledger_index:"validated",signer_lists:true}); }
+  catch(e){ const m=String((e&&e.data&&e.data.error)||(e&&e.message)||e); if(!/actNotFound|not found/i.test(m)) throw e; snap.exists=false; }
+  if(snap.exists){
+    const r=info.result;
+    if(r.validated!==true||!Number.isSafeInteger(r.ledger_index)||!r.account_data||r.account_data.Account!==addr) throw new Error("the server's answer wasn't from a validated ledger for this account");
+    snap.ledger=r.ledger_index; snap.data=r.account_data;
+    const sl=r.signer_lists||(r.account_data.signer_lists)||[]; snap.signers=Array.isArray(sl)&&sl[0]&&Array.isArray(sl[0].SignerEntries)?sl[0]:null;
+    let marker,p=0;
+    do{ const o=await req(c,{command:"account_objects",account:addr,ledger_index:snap.ledger,limit:200,marker});
+      if(o.result.ledger_index!=null&&o.result.ledger_index!==snap.ledger) throw new Error("the server answered from a different ledger part-way through");
+      for(const x of o.result.account_objects||[]) if(x&&typeof x==="object") snap.objects.push(x);
+      marker=o.result.marker; p++; }while(marker&&p<ACCT_PAGES);
+    if(marker) snap.partial.push(`only the first ${snap.objects.length} things this account owns were read`);
+    marker=undefined; p=0;
+    try{ do{ const o=await req(c,{command:"account_nfts",account:addr,ledger_index:snap.ledger,limit:400,marker});
+        for(const x of o.result.account_nfts||[]) if(x&&typeof x==="object") snap.nfts.push(x);
+        marker=o.result.marker; p++; }while(marker&&p<ACCT_NFT_PAGES);
+      if(marker) snap.partial.push(`only the first ${snap.nfts.length} NFTs were read`); }catch(_){ snap.partial.push("its NFTs couldn't be read"); }
+  }
+  // recent history, up to the same ledger: what changed, and by whom
+  // tiny incoming "dust" payments from others don't use up the reading budget (up to 10x), so a flood of them can't
+  // push a recent change of keys out of view; if the reader still stops early, the answer says so
+  let marker,n=0,read=0;
+  try{ do{ const r=await req(c,{command:"account_tx",account:addr,ledger_index_max:snap.ledger||-1,limit:200,marker,forward:false});
+      for(const t of r.result.transactions||[]){ read++; const tx=t.tx_json||t.tx, meta=t.meta||t.metaData;
+        if(tx&&tx.TransactionType==="Payment"&&tx.Account!==addr&&typeof (tx.DeliverMax||tx.Amount)==="string"&&Number(tx.DeliverMax||tx.Amount)<10000) continue;
+        n++;
+        if(!tx||t.validated===false||!meta||meta.TransactionResult!=="tesSUCCESS") continue;
+        snap.txs.push({tx,hash:t.hash||tx.hash,time:tx.date!=null?tx.date:(t.close_time_iso?Math.floor(Date.parse(t.close_time_iso)/1000)-RIPPLE_EPOCH:null)}); }
+      marker=r.result.marker; }while(marker&&n<ACCT_TX&&read<ACCT_TX*10);
+    if(marker) snap.partial.push(`only the latest ${read} transactions were read for recent changes`); }
+  catch(_){ snap.partial.push("its history couldn't be read"); }
+  return snap;
+}
+/* who can move it, in words */
+function control(s){
+  const d=s.data||{}, fl=d.Flags>>>0, masterOff=(fl&LSF.masterOff)!==0, rk=d.RegularKey||null;
+  const sl=s.signers, entries=sl?sl.SignerEntries.map(e=>e.SignerEntry||e).filter(e=>e&&e.Account):[], q=sl?Number(sl.SignerQuorum):0;
+  const rkUsable=rk&&!BLACKHOLES.has(rk);
+  const ways=[]; if(!masterOff) ways.push("its own key"); if(rkUsable) ways.push(`a second key held by ${addrLink(rk)}`);
+  if(entries.length) ways.push(`a group: signatures adding up to ${q} out of ${entries.map(e=>`${addrLink(e.Account)} (counts ${Number(e.SignerWeight)})`).join(", ")}`);
+  const delegates=s.objects.filter(o=>o.LedgerEntryType==="Delegate"&&o.Account===s.address);
+  return {masterOff,rk,rkUsable,entries,q,ways,delegates,blackholed:s.exists&&masterOff&&!rkUsable&&!entries.length&&!delegates.length,
+    soloSigner:entries.filter(e=>Number(e.SignerWeight)>=q&&q>0)};
+}
+/* the recent changes that matter, each in one sentence */
+function changes(s){
+  const out=[], A=s.address;
+  for(const {tx,hash,time} of s.txs){
+    const t=tx.TransactionType, mine=tx.Account===A; let w=null, ctl=false;
+    if(t==="SetRegularKey"&&mine){ ctl=true; w=tx.RegularKey?`gave a second key to ${addrLink(tx.RegularKey)}${BLACKHOLES.has(tx.RegularKey)?" (an address no one holds a key to)":""}`:"removed its second key"; }
+    else if(t==="SignerListSet"&&mine){ ctl=true; const n=(tx.SignerEntries||[]).length; w=n?`set who must sign together: ${n} signers, needing ${Number(tx.SignerQuorum)}`:"removed its signing group"; }
+    else if(t==="AccountSet"&&mine){
+      const bits=[]; if(tx.SetFlag===4){ ctl=true; bits.push("switched off its own key"); } else if(tx.ClearFlag===4){ ctl=true; bits.push("switched its own key back on"); }
+      if(tx.SetFlag&&tx.SetFlag!==4&&ASF[tx.SetFlag]) bits.push(`chose to ${ASF[tx.SetFlag]}`); if(tx.ClearFlag&&tx.ClearFlag!==4&&ASF[tx.ClearFlag]) bits.push(`stopped choosing to ${ASF[tx.ClearFlag]}`);
+      if(tx.Domain!==undefined){ const dm=ledgerText(tx.Domain,80); bits.push(tx.Domain===""?"removed its website":`said its website is "${esc(dm==null?"(unreadable)":dm)}"`); }
+      if(bits.length) w=bits.join("; "); }
+    else if(t==="DelegateSet"&&mine){ ctl=true; const p=(tx.Permissions||[]).map(x=>(x.Permission||x).PermissionValue).filter(Boolean);
+      w=p.length?`let ${addrLink(tx.Authorize)} act for it to: ${esc(p.slice(0,8).join(", "))}`:`took away ${addrLink(tx.Authorize)}'s power to act for it`; }
+    else if(t==="AccountDelete"&&mine){ ctl=true; w=`deleted itself and sent what was left to ${addrLink(tx.Destination)}`; }
+    else if(t==="Clawback"&&mine) w=`took back tokens it issued`;
+    else if(t==="TrustSet"&&mine&&((tx.Flags>>>0)&0x00500000)) w=`froze the tokens of ${addrLink(tx.LimitAmount&&tx.LimitAmount.issuer)}`;
+    else if(t==="DepositPreauth"&&mine) w=tx.Authorize?`approved ${addrLink(tx.Authorize)} to send it money`:tx.Unauthorize?`withdrew approval from ${addrLink(tx.Unauthorize)}`:"changed who may send it money";
+    else if(t==="CredentialCreate"&&tx.Subject===A) w=`was given a credential by ${addrLink(tx.Account)}`;
+    else if(t==="CredentialAccept"&&mine) w=`accepted a credential from ${addrLink(tx.Issuer)}`;
+    else if(t==="CredentialDelete") w=`a credential involving it was removed`;
+    else if(t==="EscrowCreate"&&tx.Destination===A&&!mine) w=`had ${amount(tx.Amount)} locked up for it by ${addrLink(tx.Account)}`;
+    if(w) out.push({when:rt(time),time,hash,text:w,control:ctl});
+  }
+  return out;
+}
+/* everything the ledger says about the account, and the things worth a closer look */
+function describeAccount(s,now=Math.floor(Date.now()/1000)-RIPPLE_EPOCH,ver=null){
+  const facts=[], flags=[], A=s.address, F=(id,level,title,detail,evidence=[])=>flags.push({id,level,title,detail,evidence});
+  const ch=changes(s), recentCtl=ch.filter(c=>c.control&&c.time!=null&&now-c.time<=RECENT_DAYS*86400);
+  if(!s.exists){
+    const del=ch.find(c=>/deleted itself/.test(c.text));
+    if(del) F("deleted","review","This account was deleted",`It ${del.text} on ${day(del.when)}. Anything that still points at this address (a deed, a donation page, a QR code) is out of date.`,[del.hash]);
+    else F("not_found","info","No account at this address","The ledger has no account here. It may never have been opened, or it was deleted long ago.");
+    return {facts,flags,changes:ch};
+  }
+  const d=s.data, fl=d.Flags>>>0, k=control(s);
+  facts.push(["Balance",drops(d.Balance)+` <span class="muted">(${Number(d.OwnerCount)||0} things owned)</span>`]);
+  if(d.AMMID) facts.push(["What it is","An automated trading pool. No one holds its keys; it follows the ledger's rules."]);
+  facts.push(["Who can move it",k.blackholed?"Nobody. Its own key is off and there is no other way to sign (it's \"black-holed\").":k.ways.join("; or ")||"—"]);
+  for(const g of k.delegates){ const p=(g.Permissions||[]).map(x=>(x.Permission||x).PermissionValue).filter(Boolean);
+    facts.push(["May also act for it",`${addrLink(g.Authorize)}, to: ${esc(p.slice(0,8).join(", ")||"(nothing listed)")}`]); }
+  const dom=d.Domain?ledgerText(d.Domain,100):null;
+  if(d.Domain) facts.push(["Website it names",dom==null?"(unreadable)":`${esc(dom)} <span class="muted">${ver==="both"?"(the site lists this account too: confirmed both ways)":ver==="one"?"(only the account says so; the site doesn't list it)":"(not checked)"}</span>`]);
+  const set=[]; for(const [kk,txt] of [["requireDest","needs a tag on payments to it"],["depositAuth","only takes money from approved senders"],["requireAuth","only approved holders may hold its tokens"],
+    ["globalFreeze","has frozen all its tokens"],["noFreeze","has given up the power to freeze its tokens"],["clawback","can take its tokens back from holders"],["disallowXRP","asks not to be sent XRP"]]) if(fl&LSF[kk]) set.push(txt);
+  if(set.length) facts.push(["Settings",set.join("; ")]);
+
+  // what it owns or has promised
+  const by=Object.create(null); for(const o of s.objects) (by[o.LedgerEntryType]=by[o.LedgerEntryType]||[]).push(o);
+  const esc_=by.Escrow||[], out_=esc_.filter(o=>o.Account===A), in_=esc_.filter(o=>o.Destination===A&&o.Account!==A);
+  for(const o of out_.concat(in_).slice(0,12)){
+    const f=rt(o.FinishAfter), c=rt(o.CancelAfter);
+    facts.push([o.Account===A?"Money it locked up":"Money locked up for it",`${amount(o.Amount)} ${o.Account===A?"for "+addrLink(o.Destination):"from "+addrLink(o.Account)}${f?`, can be released after ${day(f)}`:""}${c?`, can be taken back after ${day(c)}`:", can't be taken back"}${o.Condition?", and needs a secret to release":""}`]);
+    if(o.Condition&&!o.CancelAfter) F("escrow_forever","info","Money is locked until someone reveals a secret, with no way back","If the secret is lost, this money stays locked for good. That may be on purpose; ask who holds the secret.");
+  }
+  if(esc_.length>12) facts.push(["More locked-up money",`${esc_.length-12} more not shown`]);
+  for(const o of (by.Check||[]).slice(0,6)) facts.push([o.Account===A?"Check it wrote":"Check written to it",`up to ${amount(o.SendMax)} ${o.Account===A?"for "+addrLink(o.Destination):"from "+addrLink(o.Account)}${o.Expiration?`, until ${day(rt(o.Expiration))}`:""}`]);
+  for(const o of (by.PayChannel||[]).slice(0,6)) facts.push(["Payment channel",`${drops(o.Amount)} set aside for ${addrLink(o.Destination)}, ${drops(o.Balance)} already paid out`]);
+  const lines=by.RippleState||[]; if(lines.length){
+    let frozen=0; for(const l of lines){ const low=l.LowLimit&&l.LowLimit.issuer, f=l.Flags>>>0; const other=low===A?"High":"Low";
+      if(f&(other==="Low"?0x00400000:0x00800000)||f&(other==="Low"?0x02000000:0x04000000)) frozen++; }
+    facts.push(["Token lines",`${lines.length}${frozen?`, ${frozen} frozen by the other side`:""}`]);
+    if(frozen) F("frozen_tokens","review",`${frozen} of this account's token balances are frozen`,"The other side of each line froze it, so those tokens can't be sent. Sometimes that's a legal hold; sometimes it's an issuer trapping holders.");
+  }
+  for(const o of (by.MPTokenIssuance||[]).slice(0,6)){ const f=o.Flags>>>0, can=[]; if(f&0x40) can.push("take it back from holders"); if(f&0x02) can.push("lock holders' balances"); if(f&0x01) can.push("(it is locked right now)");
+    facts.push(["Token it issues",`supply ${esc(String(o.OutstandingAmount||"0").slice(0,30))}${can.length?"; the issuer can "+can.join(", "):""}`]); }
+  const lockedMpt=(by.MPToken||[]).filter(o=>(o.Flags>>>0)&0x01).length; if(lockedMpt) F("frozen_tokens","review",`${lockedMpt} of its token balances are locked by the issuer`,"Locked balances can't be sent until the issuer unlocks them.");
+  const creds=by.Credential||[]; for(const o of creds.slice(0,8)){
+    const type=ledgerText(o.CredentialType,60), acc=((o.Flags>>>0)&0x00010000)!==0, exp=rt(o.Expiration), gone=o.Expiration&&o.Expiration<now;
+    facts.push([o.Subject===A?"Credential it holds":"Credential it issued",`"${esc(type==null?"(unreadable)":type)}" ${o.Subject===A?"from "+addrLink(o.Issuer):"to "+addrLink(o.Subject)}: ${acc?"accepted":"not accepted yet"}${exp?`, ${gone?"expired":"expires"} ${day(exp)}`:""}`]); }
+  for(const o of (by.DID||[]).slice(0,1)){ const u=ledgerText(o.URI||"",120); facts.push(["Identity record",u?`points to "${esc(u)}" <span class="muted">(shown, not opened)</span>`:"set"]); }
+  for(const o of (by.Oracle||[]).slice(0,4)){ const p=ledgerText(o.Provider||"",40), t=o.LastUpdateTime; const age=Number.isSafeInteger(t)?Math.floor(Date.now()/1000)-t:null;
+    facts.push(["Price feed it publishes",`from "${esc(p||"?")}", last updated ${age==null?"at an unknown time":Math.round(age/3600)+" hours ago"}`]);
+    if(age!=null&&age>86400) F("stale_feed","info","A price feed this account publishes is more than a day old","Anything that relies on it could be using an old price."); }
+  if(s.nfts.length){ const burn=s.nfts.filter(n=>((n.Flags>>>0)&0x0001)&&n.Issuer!==A).length;
+    facts.push(["NFTs",`${s.nfts.length}${burn?`, ${burn} of which their maker can destroy`:""} <span class="muted">(their links are not opened)</span>`]);
+    if(burn) F("burnable_nfts","info",`The maker can destroy ${burn} of the NFTs this account holds`,"That's a setting chosen when the NFT was made. If you're buying one, check it."); }
+  const pre=by.DepositPreauth||[]; if(pre.length) facts.push(["Approved senders",`${pre.length}`]);
+  const known=new Set(["Escrow","Check","PayChannel","RippleState","MPTokenIssuance","MPToken","Credential","DID","Oracle","DepositPreauth","Delegate","SignerList","Offer","NFTokenOffer","Ticket","NFTokenPage"]);
+  const other=Object.keys(by).filter(t=>!known.has(t)); const quiet=["Offer","NFTokenOffer","Ticket"].filter(t=>by[t]).map(t=>`${by[t].length} ${t==="Offer"?"open trade offers":t==="NFTokenOffer"?"NFT offers":"tickets"}`);
+  if(quiet.length||other.length) facts.push(["Also",quiet.concat(other.map(t=>`${by[t].length} × ${esc(String(t).slice(0,30))}`)).join(", ")]);
+
+  // things worth a closer look
+  if(recentCtl.length) F("control_changed","review",`Who can move this account changed in the last ${RECENT_DAYS} days`,
+    `${recentCtl.map(c=>`On ${day(c.when)} it ${c.text}`).join(". ")}. If this account holds a deed, a title, a treasury or donations, a recent change of who can sign is what takeovers look like. Ask the people involved whether they agreed.`,recentCtl.map(c=>c.hash));
+  if(k.entries.length&&!k.masterOff) F("group_optional","review","It has a signing group, but its own key can still act alone",
+    "The group looks like several people must agree, but whoever holds the account's own key doesn't need them. If this account is presented as needing several approvals, ask why its own key is still on.");
+  if(k.rkUsable&&k.entries.length) F("group_optional","review","It has a signing group, but a second key can act alone",`${addrLink(k.rk)} can sign without the group.`);
+  if(k.masterOff&&k.soloSigner.length) F("one_signer_alone","review","One member of its signing group can act alone",
+    `${k.soloSigner.map(e=>addrLink(e.Account)).join(", ")} counts enough to reach the total by itself.`);
+  if(k.delegates.length) F("delegated","review",`${k.delegates.length} other account(s) may act for it`,`Someone the owner chose can send transactions in its name: ${k.delegates.map(g=>addrLink(g.Authorize)).join(", ")}. Make sure that's expected.`);
+  if(fl&LSF.globalFreeze) F("global_freeze","review","It has frozen all the tokens it issued","Holders of its tokens can't send them until it unfreezes.");
+  if(fl&LSF.clawback) F("clawback","info","It can take back the tokens it issued","That's allowed by the ledger and common for regulated tokens. Holders should know.");
+  if(k.blackholed) F("blackholed","info","Nobody can move this account any more","That's often done on purpose by token issuers, to prove the rules can't change. For a personal wallet, whatever is in it is stuck.");
+  if(d.Domain&&ver==="one") F("domain_unconfirmed","info","The website it names doesn't list it","Anyone can type any website into their account. Only a site that lists the account back confirms it.");
+  for(const p of s.partial) F("partial","info","Part of this account wasn't read",esc(p)+".");
+  return {facts,flags,changes:ch};
+}
+/* the parts compared between looks: who controls it, its settings and what it holds, never the balance swings */
+function fingerprintOf(s){
+  if(!s.exists) return {exists:false};
+  const k=control(s), d=s.data, by=Object.create(null); for(const o of s.objects) by[o.LedgerEntryType]=(by[o.LedgerEntryType]||0)+1;
+  return {exists:true,masterOff:k.masterOff,rk:k.rk||null,q:k.q,signers:k.entries.map(e=>e.Account+":"+Number(e.SignerWeight)).sort(),
+    delegates:k.delegates.map(g=>g.Authorize).sort(),flags:(d.Flags>>>0),domain:d.Domain||"",objects:by,nfts:s.nfts.length};
+}
+function diffPrints(a,b){
+  const out=[]; if(!a||!b) return out;
+  if(a.exists!==b.exists) out.push(b.exists?"the account was opened":"the account was deleted");
+  if(!b.exists||!a.exists) return out;
+  if(a.masterOff!==b.masterOff) out.push(b.masterOff?"its own key was switched off":"its own key was switched back on");
+  if(a.rk!==b.rk) out.push(b.rk?`its second key is now ${esc(short(String(b.rk)))}`:"its second key was removed");
+  if(a.q!==b.q||JSON.stringify(a.signers)!==JSON.stringify(b.signers)) out.push("its signing group changed");
+  if(JSON.stringify(a.delegates)!==JSON.stringify(b.delegates)) out.push("who may act for it changed");
+  if(a.flags!==b.flags) out.push("its settings changed");
+  if(a.domain!==b.domain) out.push("the website it names changed");
+  for(const t of new Set([...Object.keys(a.objects||{}),...Object.keys(b.objects||{})])){ const x=Number((a.objects||{})[t])||0, y=Number((b.objects||{})[t])||0; if(x!==y) out.push(`${esc(String(t).slice(0,30))}: ${x} → ${y}`); }
+  if(Number(a.nfts)!==Number(b.nfts)) out.push(`NFTs: ${Number(a.nfts)||0} → ${Number(b.nfts)||0}`);
+  return out;
+}
+/* the watch list lives only in this browser; anything odd in it is dropped, never trusted */
+function loadWatch(){ let v=[]; try{ v=JSON.parse(localStorage.getItem(WATCH_KEY)||"[]"); }catch(_){ v=[]; }
+  if(!Array.isArray(v)) return [];
+  return v.filter(e=>e&&typeof e==="object"&&xrpl.isValidClassicAddress(e.a)).slice(0,WATCH_MAX).map(e=>({a:e.a,label:String(e.label||"").replace(/[\u0000-\u001f]/g,"").slice(0,60),
+    at:Number.isSafeInteger(e.at)?e.at:0,net:e.net==="test"?"test":"main",fp:e.fp&&typeof e.fp==="object"?e.fp:null})); }
+function saveWatch(list){ try{ localStorage.setItem(WATCH_KEY,JSON.stringify(list.slice(0,WATCH_MAX))); return true; }catch(_){ return false; } }
+let lastAcct=null;
+async function lookupAccount(input){
+  const out=$("acctOut"), who=toClassic(input!=null?input:$("acctIn").value);
+  if(!who){ out.innerHTML=`<p>That isn't an XRPL account address. It should start with "r" (or "X").</p>`; return; }
+  out.innerHTML=`<p class="muted">Reading ${esc(short(who.address))} from the ledger…</p>`;
+  let s,ver=null;
+  try{ s=await withClient(c=>fetchAccount(c,who.address)); }catch(e){ out.innerHTML=`<p>Couldn't read it: ${esc(String(e&&e.message||e).slice(0,160))}</p>`; return; }
+  if(s.exists&&s.data.Domain){ const dm=ledgerText(s.data.Domain,100); const host=dm&&normDomain(dm); if(host&&host.bare){ const f=await fetchToml(host.bare).catch(()=>({}));
+    ver=f.txt?(tomlAccounts(f.txt,netKind()).some(x=>x.address===who.address)?"both":"one"):null; } }
+  lastAcct={s,net:netKind()}; renderAccount(s,ver,who.tag);
+}
+function renderAccount(s,ver,tag){
+  const r=describeAccount(s,undefined,ver), W=loadWatch(), w=W.find(e=>e.a===s.address&&e.net===netKind()), fp=fingerprintOf(s);
+  const since=w&&w.fp?diffPrints(w.fp,fp):null;
+  const lvl={review:"Look closer",info:"Good to know"};
+  $("acctOut").innerHTML=`<h3 style="margin:8px 0">${addrLink(s.address)}${tag!=null?` <span class="muted">tag ${esc(String(tag))}</span>`:""}</h3>
+    ${since?`<div class="note"><b>Since you last looked (${esc(day(new Date(w.at*1000)))}):</b> ${since.length?since.join("; "):"nothing that matters changed."}</div>`:""}
+    <table class="facts">${r.facts.map(([k,v])=>`<tr><th>${esc(k)}</th><td>${v}</td></tr>`).join("")}</table>
+    ${r.flags.length?`<h4>Things to look at</h4>${r.flags.map(f=>`<div class="flag ${f.level==="review"?"review":"info"}"><h4><span class="tag ${f.level==="review"?"review":"info"}">${lvl[f.level]||"Good to know"}</span> ${esc(f.title)}</h4><p>${f.detail}</p>${(f.evidence||[]).filter(Boolean).slice(0,3).map(txLink).join(" ")}</div>`).join("")}
+      <p class="muted">A flag is something to look at, not an accusation.</p>`:`<p class="muted">Nothing here needs a closer look.</p>`}
+    ${r.changes.length?`<h4>Recent changes</h4><ul>${r.changes.slice(0,15).map(c=>`<li>${esc(day(c.when))}: ${c.text} ${txLink(c.hash)}</li>`).join("")}</ul>`:""}
+    <div class="btns"><button onclick="watchThis()">${w?"Update my saved copy":"Watch this account"}</button>${w?` <button class="ghost" onclick="unwatch('${s.address}')">Stop watching</button>`:""}</div>
+    <p class="muted">Watching keeps a copy in this browser only, so next time you can see what changed. Nothing is sent anywhere.</p>`;
+  renderWatch();
+}
+function watchThis(){
+  if(!lastAcct) return; const W=loadWatch().filter(e=>!(e.a===lastAcct.s.address&&e.net===lastAcct.net));
+  W.unshift({a:lastAcct.s.address,label:"",at:Math.floor(Date.now()/1000),net:lastAcct.net,fp:fingerprintOf(lastAcct.s)});
+  if(!saveWatch(W)) $("acctOut").insertAdjacentHTML("beforeend",`<p>This browser won't let the page save anything.</p>`);
+  renderAccount(lastAcct.s,null,null);
+}
+function unwatch(a){ saveWatch(loadWatch().filter(e=>!(e.a===a&&e.net===netKind()))); renderWatch(); }
+function renderWatch(){
+  const W=loadWatch().filter(e=>e.net===netKind()), el=$("watchOut"); if(!el) return;
+  el.innerHTML=W.length?`<h4>Watching (${W.length})</h4><ul>${W.map(e=>`<li>${addrLink(e.a)} <span class="muted">saved ${esc(day(new Date(e.at*1000)))}</span> <button class="ghost" onclick="lookupAccount('${e.a}')">Look again</button></li>`).join("")}</ul>
+    <button class="ghost" onclick="checkAllWatched()">Check all for changes</button><div id="watchAll"></div>`:"";
+}
+async function checkAllWatched(){
+  const W=loadWatch().filter(e=>e.net===netKind()), el=$("watchAll"); el.innerHTML=`<p class="muted">Checking ${W.length}…</p>`; const rows=[];
+  await withClient(async c=>{ for(const e of W){ try{ const s=await fetchAccount(c,e.a), d=diffPrints(e.fp,fingerprintOf(s));
+    rows.push(`<li>${addrLink(e.a)}: ${d.length?`<b>${d.join("; ")}</b>`:"no change that matters"}</li>`); }catch(x){ rows.push(`<li>${addrLink(e.a)}: couldn't read it</li>`); } } });
+  el.innerHTML=`<ul>${rows.join("")}</ul>`;
+}
+window.addEventListener("load",()=>{ const t=location.hash.slice(1);
+  // a shared link can open an account: #acct:rADDRESS (only a valid address is ever used)
+  const m=t.match(/^acct:([1-9A-HJ-NP-Za-km-zX][1-9A-HJ-NP-Za-km-z]{24,48})$/); if(m&&toClassic(m[1])){ showTab("acct"); $("acctIn").value=m[1]; lookupAccount(m[1]); return; }
+  if(TABS.includes(t)&&t!=="check") showTab(t); });
 </script>
 </body>
 </html>

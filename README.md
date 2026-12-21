@@ -27,6 +27,31 @@ It is meant to be run independently of the organizations it checks. A watchdog s
 
 **One signal alone is only a note.** A wallet is marked "needs review" only when several signals add up. A flag is a reason to ask a question, never an accusation. A clean report means nothing in the money trail stood out; it doesn't prove a program is honest. The other half of fraud detection is the physical world: inspections, invoices, identity checks and people who go and look.
 
+## Look up any account
+
+Wallets are one kind of account. Deeds, treasuries, escrows, token issuers, NFT makers, price feeds, credentials and trading pools are accounts too, built by anyone from the ledger's own features. The **Look up any account** tab reads one account from one validated ledger and says, in plain words:
+
+- **Who can move it:** its own key, a second key, a signing group (and how many must agree), or someone it lets act for it. "Nobody" only when that is really true.
+- **What it holds or has promised:** locked-up money and when it can be released or taken back, checks, payment channels, token lines (and which are frozen), tokens it issues and whether it can take them back, credentials, identity records, price feeds and NFTs.
+- **What changed lately:** new keys, a new signing group, its own key switched off, someone given power to act for it, settings, a deleted account.
+
+It flags what's worth a closer look:
+
+| Flag | Why it matters |
+|---|---|
+| Who can move it changed in the last 30 days | Deed and treasury takeovers start with a quiet change of keys. |
+| A signing group, but one key can still act alone | The group looks like several people must agree; they don't. |
+| One member of the group counts enough to act alone | A group in name only. |
+| Someone else may act for it | Fine if expected; a takeover if not. |
+| Its token balances are frozen, or the issuer froze everything | The tokens can't be sent. |
+| NFTs their maker can destroy | A setting chosen when the NFT was made. |
+| Money locked behind a secret with no way back | Lost secret, locked for good. |
+| The website it names doesn't list it back | Anyone can type any website into their account. |
+
+**Watch an account** to keep a copy in your browser only. Next time, the page tells you what changed since you last looked: keys, the signing group, who may act for it, settings, and what it owns. Balance swings alone don't count. Share a lookup with a link ending in `#acct:` and the address.
+
+Text from the ledger (websites, links, names) is shown, never opened, and stripped of characters that reverse or hide text.
+
 ## How to use it
 
 **Try it now:** [ledger-watch.github.io/ledger-watch](https://ledger-watch.github.io/ledger-watch/). Press the demo button to see a sample report, or paste real wallet addresses.
@@ -50,8 +75,8 @@ Everything runs in your browser. It reads public data from the XRPL server you c
 
 `npm install && npm test` runs:
 
-- **The attack suite:** 63 attacks, all blocked. Crafted wallet histories that try to slip past it, break it, frame an honest wallet, or slip web code into the report: peel chains, dust floods, hopping between assets, spoofed flags, splitting payments to stay under limits (structuring), padding, and special-name tricks. Plus the feed, website search, directory and QR codes: booby-trapped posts and wallet files, fake owner replies, look-alike websites, redirects to another site, codes that carry links or two wallets, and busy servers.
-- **20 honest checks:** normal activity isn't flagged, real warning signs still are, and each way in works.
+- **The attack suite:** 99 attacks, all blocked. Crafted wallet histories that try to slip past it, break it, frame an honest wallet, or slip web code into the report: peel chains, dust floods, hopping between assets, spoofed flags, splitting payments to stay under limits (structuring), padding, and special-name tricks. Plus the feed, website search, directory and QR codes: booby-trapped posts and wallet files, fake owner replies, look-alike websites, redirects to another site, codes that carry links or two wallets, and busy servers.
+- **30 honest checks:** normal activity isn't flagged, real warning signs still are, and each way in works.
 - **Live runs:** the public page is driven in a real browser against XRPL Mainnet, real websites and real QR pictures before each release.
 
 It has also been checked against random histories, timed against floods of data (a large check went from 23 seconds to under a fifth of a second), and compared result-for-result against its earlier version after every speed-up.

@@ -2,6 +2,25 @@
 
 Every fix here was found by a round of deliberate attacks against the code, run after the previous round's fixes. Holes are listed only after they're fixed, and each fix comes with a test that proves it.
 
+## Round 79 (December 2026): look up any account
+
+New: a tab that reads any account, not only wallets: deeds, treasuries, escrows, token issuers, NFTs, credentials, price feeds and pools, whoever built them. It says who can move the account, what it holds or has promised and what changed lately, and lets you watch an account for changes, in your browser only. 36 attacks, all blocked; 10 honest checks. Each of 27 guards was switched off in turn, and a test caught every one.
+
+| What was tried | What blocks it |
+|---|---|
+| A signing group shown while the account's own key, or a second key, can still act alone | Flagged: the group is optional |
+| One group member who counts enough to act alone | Flagged |
+| An issuer that looks "black-holed" but kept a working key, or lets someone act for it | "Nobody" is shown only when no key, group or helper can sign |
+| A change of keys hidden under 1,500 tiny payments sent afterwards | Tiny incoming payments don't use up the reading budget; a change in the last 30 days is flagged |
+| A failed key change, or another account's transaction, reported as this account's change | Only successful transactions sent by this account count |
+| A deleted account shown as "never opened" | Its deletion is found in its history and flagged |
+| Frozen, deep-frozen and locked token balances shown as normal | Flagged, on the right side of each line |
+| A website, identity link, credential name, price feed name, NFT link or object type carrying HTML, a link or reversed text | Shown as plain text, never opened; reversing and hidden characters are removed |
+| A website the account names, but which doesn't list it back, shown as confirmed | Only a site that lists the account back confirms it |
+| An answer from an unvalidated ledger, about a different account, or with what it owns read from a different ledger | Refused |
+| A signer swapped for a stranger, a second key added, or a helper given power between two looks, shown as "no change" | Each is reported; balance swings alone are not |
+| A tampered watch list in the browser | Anything that isn't a valid address is dropped; nothing from it is shown as HTML |
+
 ## Round 78 (December 2026): easier ways in, and the community feed
 
 New: search by website, a directory of organizations, QR code scanning, and a community feed where checks that need review can be posted, voted on and discussed. Everything these show comes from someone else (a website's file, a post, a code, the ledger), so the round attacked each of them. They were built with the earlier rounds' lessons in place, and all 33 attacks were blocked on the first run; each guard was then switched off in turn to prove its test catches it.
