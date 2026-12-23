@@ -2,6 +2,17 @@
 
 Every fix here was found by a round of deliberate attacks against the code, run after the previous round's fixes. Holes are listed only after they're fixed, and each fix comes with a test that proves it.
 
+## Round 80 (December 2026): floods and second opinions
+
+Two things learned from attacking the XRPL add-ons were matched up here. 14 attacks; 11 got through before the fixes. 5 honest checks.
+
+| What was tried | What blocks it |
+|---|---|
+| Change an account's keys, then bury the change under hundreds of credentials, escrows or NFT offers aimed at the account by other accounts. Measured on Testnet: these land in any account's history, whatever settings it has, for the fee alone. The page already kept tiny payments from doing this; anything else still did | Other accounts' transactions that aren't payments no longer use up the reading budget, in the account lookup and in the wallet check. Only the latest 100 of them are kept for the "recent changes" list |
+| Make the flood bigger than the page will ever read | A "look closer" flag: its recent history is buried under other accounts' transactions, with how many and how far back the page got. Who can move the account right now is read directly and stays right |
+| A server that hides a second key, shows an old signing group, says the account's own key is off when it isn't, or says there is no such account | The account lookup asks a second, different server the same question at the same ledger and compares keys, signing group, settings and balance. If they differ: a "look closer" flag naming what differs. If they agree: a "Confirmed by" line |
+| No second server can be reached, or it answers from another ledger, an unvalidated one or about another account | That is never counted as confirmation. The page says only one server was asked |
+
 ## Round 79 (December 2026): look up any account
 
 New: a tab that reads any account, not only wallets: deeds, treasuries, escrows, token issuers, NFTs, credentials, price feeds and pools, whoever built them. It says who can move the account, what it holds or has promised and what changed lately, and lets you watch an account for changes, in your browser only. 36 attacks, all blocked; 10 honest checks. Each of 27 guards was switched off in turn, and a test caught every one.

@@ -417,6 +417,9 @@ async function fetchWallet(c,addr,maxTx){
     const r=await req(c,{command:"account_tx",account:addr,limit:200,marker,forward:false});
     for(const t of r.result.transactions||[]){ read++; const tx=t.tx_json||t.tx, p=normPayment(tx,t.meta,t.hash||(tx&&tx.hash));
       if(p && p.to===addr && p.cur==="XRP" && p.value<0.01){ dust++; continue; }
+      // round 80: neither do other accounts' transactions that aren't payments. Strangers can aim credentials, escrows
+      // and NFT offers at any account for the fee alone, and no account setting stops them
+      if(!p && tx && tx.Account!==addr){ dust++; continue; }
       n++; if(p) payments.push(p); }
     marker=r.result.marker;
   }while(marker && n<maxTx && read<maxTx*10);
@@ -851,7 +854,7 @@ const LSF={requireDest:0x00020000,requireAuth:0x00040000,disallowXRP:0x00080000,
   defaultRipple:0x00800000,depositAuth:0x01000000,noNftOffers:0x04000000,noChecks:0x08000000,noChannels:0x10000000,noTrustlines:0x20000000,clawback:0x80000000};
 // addresses no one holds a key to: a "second key" set to one of these can never sign
 const BLACKHOLES=new Set(["rrrrrrrrrrrrrrrrrrrrrhoLvTp","rrrrrrrrrrrrrrrrrrrrBZbvji","rrrrrrrrrrrrrrrrrNAMEtxvNvQ","rrrrrrrrrrrrrrrrrrrn5RM1rHd"]);
-const ACCT_PAGES=10, ACCT_TX=400, ACCT_NFT_PAGES=5, RECENT_DAYS=30, WATCH_KEY="lw.watch.v1", WATCH_MAX=50;
+const ACCT_PAGES=10, ACCT_TX=400, OTHERS_KEEP=100, ACCT_NFT_PAGES=5, RECENT_DAYS=30, WATCH_KEY="lw.watch.v1", WATCH_MAX=50;
 const ASF={1:"require a tag on payments to it",2:"only allow approved holders of its tokens",3:"ask senders not to send XRP",4:"its own key",
   6:"give up the power to freeze its tokens",7:"freeze all its tokens",8:"let its tokens move between holders",9:"only accept money from approved senders",
   10:"let another account mint NFTs for it",12:"refuse NFT offers",13:"refuse checks",14:"refuse payment channels",15:"refuse new token lines",16:"take tokens back from holders"};
@@ -898,17 +901,61 @@ async function fetchAccount(c,addr){
   // recent history, up to the same ledger: what changed, and by whom
   // tiny incoming "dust" payments from others don't use up the reading budget (up to 10x), so a flood of them can't
   // push a recent change of keys out of view; if the reader still stops early, the answer says so
-  let marker,n=0,read=0;
+  // round 80: the same goes for anything else other accounts send its way (credentials, escrows, NFT offers, checks):
+  // measured on Testnet, they land in an account's history whatever flags it sets, and cost the sender only the fee.
+  // They don't use the budget, and only the latest OTHERS_KEEP of them are kept for the "recent changes" list.
+  // If the reader still runs out before it has seen RECENT_DAYS back, and most of what it read came from others, the
+  // answer says the recent history is buried (a "look closer" flag), since a change of keys could sit behind it.
+  let marker,n=0,read=0,others=0,oldest=null;
   try{ do{ const r=await req(c,{command:"account_tx",account:addr,ledger_index_max:snap.ledger||-1,limit:200,marker,forward:false});
       for(const t of r.result.transactions||[]){ read++; const tx=t.tx_json||t.tx, meta=t.meta||t.metaData;
-        if(tx&&tx.TransactionType==="Payment"&&tx.Account!==addr&&typeof (tx.DeliverMax||tx.Amount)==="string"&&Number(tx.DeliverMax||tx.Amount)<10000) continue;
-        n++;
+        const time=tx&&tx.date!=null?tx.date:(t.close_time_iso?Math.floor(Date.parse(t.close_time_iso)/1000)-RIPPLE_EPOCH:null);
+        if(Number.isSafeInteger(time)) oldest=time;
+        if(tx&&tx.TransactionType==="Payment"&&tx.Account!==addr&&typeof (tx.DeliverMax||tx.Amount)==="string"&&Number(tx.DeliverMax||tx.Amount)<10000){ others++; continue; }
+        const theirs=!!tx&&tx.Account!==addr&&tx.TransactionType!=="Payment";
+        if(theirs){ others++; if(others>OTHERS_KEEP) continue; } else n++;
         if(!tx||t.validated===false||!meta||meta.TransactionResult!=="tesSUCCESS") continue;
-        snap.txs.push({tx,hash:t.hash||tx.hash,time:tx.date!=null?tx.date:(t.close_time_iso?Math.floor(Date.parse(t.close_time_iso)/1000)-RIPPLE_EPOCH:null)}); }
+        snap.txs.push({tx,hash:t.hash||tx.hash,time}); }
       marker=r.result.marker; }while(marker&&n<ACCT_TX&&read<ACCT_TX*10);
-    if(marker) snap.partial.push(`only the latest ${read} transactions were read for recent changes`); }
+    if(marker){ snap.partial.push(`only the latest ${read} transactions were read for recent changes`);
+      const now=Math.floor(Date.now()/1000)-RIPPLE_EPOCH;
+      if(others*2>read&&(oldest==null||now-oldest<RECENT_DAYS*86400)) snap.buried={others,read,oldest}; } }
   catch(_){ snap.partial.push("its history couldn't be read"); }
   return snap;
+}
+/* round 80: a second opinion. One server can say anything, so the facts that decide who can move the account (its
+   keys, its signing group, its flags) and its balance are asked again from a different server, at the same ledger.
+   Returns {state:"agree"|"differ"|"unavailable", host, what?}. Never throws: a second server that is down only means
+   the answer is marked as coming from one server. */
+const SECOND={"wss://s1.ripple.com":"wss://xrplcluster.com","wss://xrplcluster.com":"wss://s1.ripple.com","wss://s.altnet.rippletest.net:51233":"wss://testnet.xrpl-labs.com"};
+function controlPrint(d,sl){
+  const g=sl&&Array.isArray(sl.SignerEntries)?{q:Number(sl.SignerQuorum),e:sl.SignerEntries.map(e=>e.SignerEntry||e).filter(e=>e&&e.Account).map(e=>`${e.Account}:${Number(e.SignerWeight)}`).sort()}:null;
+  return {flags:(d.Flags>>>0),key:d.RegularKey||null,group:JSON.stringify(g),balance:String(d.Balance),sequence:Number(d.Sequence),owned:Number(d.OwnerCount),website:d.Domain||null};
+}
+const PRINT_WORDS={flags:"its settings (including whether its own key works)",key:"its second key",group:"its signing group",balance:"its balance",sequence:"how many transactions it has sent",owned:"how many things it owns",website:"its website"};
+async function secondOpinion(s){
+  const first=$("net").value, url=SECOND[first], host=url?url.replace(/^wss:\/\//,"").replace(/:\d+$/,""):null;
+  if(!url||url===first) return {state:"unavailable",host:null};
+  let c;
+  try{
+    c=new xrpl.Client(url,{timeout:15000}); await c.connect();
+    let r=null, missing=false;
+    for(let i=0;i<3;i++){
+      try{ r=(await c.request({command:"account_info",account:s.address,ledger_index:s.exists?s.ledger:"validated",signer_lists:true})).result; break; }
+      catch(e){ const m=String((e&&e.data&&e.data.error)||(e&&e.message)||e);
+        if(/actNotFound/i.test(m)){ missing=true; break; }
+        if(/lgrNotFound|ledgerNotFound/i.test(m)&&i<2){ await new Promise(x=>setTimeout(x,2500)); continue; }   // it may not have that ledger yet
+        throw e; }
+    }
+    if(missing) return s.exists?{state:"differ",host,what:["whether the account exists at all"]}:{state:"agree",host};
+    if(!r||r.validated!==true||!r.account_data||r.account_data.Account!==s.address||!Number.isSafeInteger(r.ledger_index)) return {state:"unavailable",host};
+    if(!s.exists) return {state:"differ",host,what:["whether the account exists at all"]};
+    if(r.ledger_index!==s.ledger) return {state:"unavailable",host};
+    const sl=r.signer_lists||r.account_data.signer_lists||[], a=controlPrint(s.data,s.signers), b=controlPrint(r.account_data,Array.isArray(sl)&&sl[0]&&Array.isArray(sl[0].SignerEntries)?sl[0]:null);
+    const what=Object.keys(a).filter(k=>a[k]!==b[k]).map(k=>PRINT_WORDS[k]);
+    return what.length?{state:"differ",host,what}:{state:"agree",host};
+  }catch(_){ return {state:"unavailable",host}; }
+  finally{ try{ if(c) await c.disconnect(); }catch(_){} }
 }
 /* who can move it, in words */
 function control(s){
@@ -955,6 +1002,8 @@ function describeAccount(s,now=Math.floor(Date.now()/1000)-RIPPLE_EPOCH,ver=null
     const del=ch.find(c=>/deleted itself/.test(c.text));
     if(del) F("deleted","review","This account was deleted",`It ${del.text} on ${day(del.when)}. Anything that still points at this address (a deed, a donation page, a QR code) is out of date.`,[del.hash]);
     else F("not_found","info","No account at this address","The ledger has no account here. It may never have been opened, or it was deleted long ago.");
+    if(s.second&&s.second.state==="differ") F("servers_differ","review","Two servers gave different answers about this account",`One server says there is no account at this address and ${esc(s.second.host)} shows one. At least one of them is wrong: try again in a minute, and check it somewhere else before you rely on either answer.`);
+    else if(s.second&&s.second.state==="unavailable") F("one_server","info","Only one server was asked","A second server couldn't be reached to confirm this answer.");
     return {facts,flags,changes:ch};
   }
   const d=s.data, fl=d.Flags>>>0, k=control(s);
@@ -1017,7 +1066,13 @@ function describeAccount(s,now=Math.floor(Date.now()/1000)-RIPPLE_EPOCH,ver=null
   if(fl&LSF.clawback) F("clawback","info","It can take back the tokens it issued","That's allowed by the ledger and common for regulated tokens. Holders should know.");
   if(k.blackholed) F("blackholed","info","Nobody can move this account any more","That's often done on purpose by token issuers, to prove the rules can't change. For a personal wallet, whatever is in it is stuck.");
   if(d.Domain&&ver==="one") F("domain_unconfirmed","info","The website it names doesn't list it","Anyone can type any website into their account. Only a site that lists the account back confirms it.");
+  if(s.buried) F("history_buried","review","Its recent history is buried under other accounts' transactions",
+    `${s.buried.others.toLocaleString("en-US")} of the latest ${s.buried.read.toLocaleString("en-US")} transactions touching it were sent by other accounts, and the page stopped reading at ${s.buried.oldest!=null?esc(day(rt(s.buried.oldest))):"an unknown date"}. Anyone can aim transactions at an account for the cost of the fee, and that is one way to hide a change of keys made just before. Who can move it right now (above) is read directly and is still right: compare it with what you expect, and ask the people involved if a signer or key is new to you.`);
   for(const p of s.partial) F("partial","info","Part of this account wasn't read",esc(p)+".");
+  if(s.second&&s.second.state==="differ") F("servers_differ","review","Two servers gave different answers about this account",
+    `${esc(String($("net").value).replace(/^wss:\/\//,"").replace(/:\d+$/,""))} and ${esc(s.second.host)} don't agree on ${s.second.what.map(esc).join(", ")}. At least one of them is wrong. Don't rely on what this page says about the account until they agree: try again in a minute, and if they still differ, check it somewhere else before you send anything.`);
+  else if(s.second&&s.second.state==="unavailable") F("one_server","info","Only one server was asked","A second server couldn't be reached to confirm this answer, so everything here is what one server said. Try again later if the answer matters.");
+  else if(s.second&&s.second.state==="agree"&&s.exists) facts.push(["Confirmed by",`a second server (${esc(s.second.host)}) gave the same keys, signing group, settings and balance`]);
   return {facts,flags,changes:ch};
 }
 /* the parts compared between looks: who controls it, its settings and what it holds, never the balance swings */
@@ -1056,6 +1111,7 @@ async function lookupAccount(input){
   try{ s=await withClient(c=>fetchAccount(c,who.address)); }catch(e){ out.innerHTML=`<p>Couldn't read it: ${esc(String(e&&e.message||e).slice(0,160))}</p>`; return; }
   if(s.exists&&s.data.Domain){ const dm=ledgerText(s.data.Domain,100); const host=dm&&normDomain(dm); if(host&&host.bare){ const f=await fetchToml(host.bare).catch(()=>({}));
     ver=f.txt?(tomlAccounts(f.txt,netKind()).some(x=>x.address===who.address)?"both":"one"):null; } }
+  s.second=await secondOpinion(s);
   lastAcct={s,net:netKind()}; renderAccount(s,ver,who.tag);
 }
 function renderAccount(s,ver,tag){

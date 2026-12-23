@@ -29,7 +29,7 @@ It is meant to be run independently of the organizations it checks. A watchdog s
 
 ## Look up any account
 
-Wallets are one kind of account. Deeds, treasuries, escrows, token issuers, NFT makers, price feeds, credentials and trading pools are accounts too, built by anyone from the ledger's own features. The **Look up any account** tab reads one account from one validated ledger and says, in plain words:
+Wallets are one kind of account. Deeds, treasuries, escrows, token issuers, NFT makers, price feeds, credentials and trading pools are accounts too, built by anyone from the ledger's own features. The **Look up any account** tab reads one account from one validated ledger, asks a second server to confirm the answer, and says, in plain words:
 
 - **Who can move it:** its own key, a second key, a signing group (and how many must agree), or someone it lets act for it. "Nobody" only when that is really true.
 - **What it holds or has promised:** locked-up money and when it can be released or taken back, checks, payment channels, token lines (and which are frozen), tokens it issues and whether it can take them back, credentials, identity records, price feeds and NFTs.
@@ -47,6 +47,8 @@ It flags what's worth a closer look:
 | NFTs their maker can destroy | A setting chosen when the NFT was made. |
 | Money locked behind a secret with no way back | Lost secret, locked for good. |
 | The website it names doesn't list it back | Anyone can type any website into their account. |
+| Its recent history is buried under other accounts' transactions | Anyone can aim transactions at an account for the fee. That is one way to hide a change of keys. |
+| Two servers gave different answers | One server can say anything. The page asks a second one and compares keys, signing group, settings and balance. |
 
 **Watch an account** to keep a copy in your browser only. Next time, the page tells you what changed since you last looked: keys, the signing group, who may act for it, settings, and what it owns. Balance swings alone don't count. Share a lookup with a link ending in `#acct:` and the address.
 
@@ -67,7 +69,7 @@ There are five ways in, all on the one page:
 | **Scan a QR code** | Point the camera at a donation or payment code, or pick a photo. It shows which wallet the code pays and checks it. It never opens links from a code. |
 | **Community feed** | Checks that came out as "needs review," posted so others can look closer, with votes and discussion. See [FEED.md](FEED.md). |
 
-Everything runs in your browser. It reads public data from the XRPL server you choose, a website's own wallet file when you search by website, and the feed from GitHub. It never asks for keys and posts nothing by itself: sharing to the feed opens GitHub's form, and only you can submit it. Camera pictures stay on your device. No install and no tracking; you need a GitHub account only to post, vote or comment.
+Everything runs in your browser. It reads public data from the XRPL server you choose (and, for an account lookup, a second public server that confirms the answer), a website's own wallet file when you search by website, and the feed from GitHub. It never asks for keys and posts nothing by itself: sharing to the feed opens GitHub's form, and only you can submit it. Camera pictures stay on your device. No install and no tracking; you need a GitHub account only to post, vote or comment.
 
 **The feed shows findings, never verdicts.** Posts use the tool's own neutral wording, only checks where a wallet's signs add up to "needs review" can be posted, labels you typed are left out, and a wallet's owner can answer from the wallet itself in a way nobody can fake ([how](FEED.md#replying-as-the-wallet-owner)).
 
@@ -75,8 +77,8 @@ Everything runs in your browser. It reads public data from the XRPL server you c
 
 `npm install && npm test` runs:
 
-- **The attack suite:** 99 attacks, all blocked. Crafted wallet histories that try to slip past it, break it, frame an honest wallet, or slip web code into the report: peel chains, dust floods, hopping between assets, spoofed flags, splitting payments to stay under limits (structuring), padding, and special-name tricks. Plus the feed, website search, directory and QR codes: booby-trapped posts and wallet files, fake owner replies, look-alike websites, redirects to another site, codes that carry links or two wallets, and busy servers.
-- **30 honest checks:** normal activity isn't flagged, real warning signs still are, and each way in works.
+- **The attack suite:** 113 attacks, all blocked. Crafted wallet histories that try to slip past it, break it, frame an honest wallet, or slip web code into the report: peel chains, dust floods, hopping between assets, spoofed flags, splitting payments to stay under limits (structuring), padding, and special-name tricks. Plus the feed, website search, directory and QR codes: booby-trapped posts and wallet files, fake owner replies, look-alike websites, redirects to another site, codes that carry links or two wallets, and busy servers. Plus account lookups: a change of keys buried under a flood of other accounts' transactions, and a server that gives a different answer from a second one.
+- **35 honest checks:** normal activity isn't flagged, real warning signs still are, and each way in works.
 - **Live runs:** the public page is driven in a real browser against XRPL Mainnet, real websites and real QR pictures before each release.
 
 It has also been checked against random histories, timed against floods of data (a large check went from 23 seconds to under a fifth of a second), and compared result-for-result against its earlier version after every speed-up.
