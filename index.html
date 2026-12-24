@@ -161,6 +161,8 @@
 const RIPPLE_EPOCH=946684800;
 const LSF_REQUIRE_DEST_TAG=0x00020000;
 const QUICK_EXIT_HOURS=24, QUICK_EXIT_SHARE=0.8;
+const MAX_PAGES=5000;   // most history pages asked of a server for one wallet, whatever it answers
+const LOOP_MAX=8, LOOP_BUDGET=200000;   // longest circle of wallets looked for, and the most search steps spent on it
 const NEW_WALLET_DAYS=30;
 const ROUND_MIN_N=10, ROUND_SHARE=0.6;
 const STEADY_MIN_N=10, STEADY_CV=0.05;
@@ -201,12 +203,14 @@ function esc(s){ return String(s).replace(/[&<>"'`]/g,c=>({"&":"&amp;","<":"&lt;
    #exchange  — a known exchange or custodian (context only, not checked): wallets funded by it aren't "same source"
    #recurring — a counterparty paid on a schedule, like a landlord or payroll (context only): steady payments to it are expected
    #disaster  — a checked wallet raising for a declared disaster: being brand-new is expected, so that signal counts less */
+const validAddr=a=>{ try{ return typeof xrpl==="undefined"||xrpl.isValidClassicAddress(a); }catch(_){ return false; } };
 function parseAddrs(text){
   const out=[], labels=Object.create(null), tags={exchange:new Set(),recurring:new Set(),disaster:new Set()};
   for(const line of text.split(/\n+/)){
     const m=line.trim().match(/^(r[1-9A-HJ-NP-Za-km-z]{24,34})\s*(.*)$/);
     if(!m) continue;
     const a=m[1], rest=m[2]||"";
+    if(!validAddr(a)) continue;   // a mistyped address (bad checksum) is not a wallet: it used to read as "nothing stood out" (round 84)
     for(const t of Object.keys(tags)) if(new RegExp("#"+t+"\\b","i").test(rest)) tags[t].add(a);
     const label=rest.replace(/#\w+/g,"").trim().slice(0,40); if(label) labels[a]=label;
     if(!tags.exchange.has(a) && !tags.recurring.has(a) && !out.includes(a)) out.push(a);
@@ -216,18 +220,23 @@ function parseAddrs(text){
 
 /* ================= normalize ledger data =================
    A "payment" is {hash, time (unix s), from, to, cur, value, issuer} using delivered_amount when available. */
-function normPayment(tx,meta,hash){
+/* Round 84 (outside review): the time used to come only from tx.date. A server that answers in the newer shape gives the
+   time as close_time_iso instead, and every payment then got time 0, which silently switched off the checks that
+   depend on age and timing. Now either form is read; a payment whose time can't be read at all is marked. */
+function payTime(tx,iso){ if(tx&&Number.isFinite(tx.date)) return tx.date+RIPPLE_EPOCH; const t=iso?Math.floor(Date.parse(iso)/1000):NaN; return Number.isFinite(t)&&t>0?t:0; }
+function normPayment(tx,meta,hash,iso){
   if(!tx||tx.TransactionType!=="Payment") return null;
   if(meta && meta.TransactionResult && meta.TransactionResult!=="tesSUCCESS") return null;
   const partial=((tx.Flags||0)&0x00020000)!==0;
   const amt=(meta && meta.delivered_amount!=null && meta.delivered_amount!=="unavailable")?meta.delivered_amount:(partial?null:(tx.DeliverMax||tx.Amount));   // a partial payment's Amount is only a ceiling
   let cur,value,issuer=null;
-  if(typeof amt==="string"){ cur="XRP"; value=Number(amt)/1e6; }
-  else if(amt&&amt.value!=null){ cur=curName(amt.currency); value=Number(amt.value); issuer=amt.issuer; }
+  if(typeof amt==="string"){ cur="XRP"; value=/^\d+$/.test(amt)?Number(amt)/1e6:NaN; }
+  else if(amt&&amt.value!=null){ cur=curName(amt.currency); value=/^-?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(String(amt.value))?Number(amt.value):NaN; issuer=amt.issuer; }
   else return null;
+  if(!(Number.isFinite(value)&&value>=0)) return null;   // an amount that isn't a real number ("abc", 1e999) used to poison or inflate a currency's totals (round 84)
   // did this payment CREATE the destination wallet? (a sender paying wallets it made itself is a peel-chain sign)
   const activates=!!(meta&&meta.AffectedNodes||[]).some(n=>n.CreatedNode&&n.CreatedNode.LedgerEntryType==="AccountRoot"&&((n.CreatedNode.NewFields||{}).Account===tx.Destination));
-  return {hash:hash||tx.hash, time:(tx.date!=null?tx.date+RIPPLE_EPOCH:0), from:tx.Account, to:tx.Destination, cur, value, issuer, destTag:tx.DestinationTag!=null, activates};
+  return {hash:hash||tx.hash, time:payTime(tx,iso), from:tx.Account, to:tx.Destination, cur, value, issuer, destTag:tx.DestinationTag!=null, activates};
 }
 
 /* ================= the checks (pure: data in, flags out) =================
@@ -273,8 +282,14 @@ function analyze(data){
     }
     // framing guard: if every hit came from accounts nobody is checking, and they're under half of everything the
     // wallet received, an outsider could have created the pattern on purpose: report it as a note, not "review"
-    const inTotal=inP.reduce((s,p)=>s+p.value,0), fromChecked=hits.some(h=>CHK.has(h.p.from)), hitIn=hits.reduce((s,h)=>s+h.p.value,0);
-    const framed=hits.length && !fromChecked && hitIn<0.5*inTotal;
+    // round 84 (outside review): "everything the wallet received" used to be added up across ALL currencies, so the
+    // wallet's owner could receive a pile of a worthless token from another wallet of their own and make a real exit
+    // look small. Each currency is now compared only with what came in in that same currency.
+    const inBy=Object.create(null), hitBy=Object.create(null);
+    for(const p of inP) if(p.value>0) inBy[p.cur]=(inBy[p.cur]||0)+p.value;
+    for(const h of hits) hitBy[h.p.cur]=(hitBy[h.p.cur]||0)+h.p.value;
+    const fromChecked=hits.some(h=>CHK.has(h.p.from));
+    const framed=hits.length && !fromChecked && Object.keys(hitBy).every(c=>hitBy[c]<0.5*(inBy[c]||0));
     if(hits.length){
       const inSum=hits.reduce((s,h)=>s+h.p.value,0), outSum=hits.reduce((s,h)=>s+h.sum,0), cur=hits[0].p.cur;
       const dests=[...new Set(hits.flatMap(h=>h.toEx.map(o=>o.to)))];
@@ -291,7 +306,7 @@ function analyze(data){
         detail:`Paying a vendor means paying an existing business; here the payment itself opened the vendor's wallet. Ask who controls those wallets.`,evidence:own.slice(0,5).map(o=>o.hash)}); }
     // 10) history cut off: the reader stopped before the start (often because of floods of tiny spam payments)
     if(W[a].truncated) flags.push({id:"history_incomplete",level:"info",weight:0,wallets:[a],title:`${name(a)}: only part of the history was read`,
-      detail:`The reader stopped after ${W[a].read||"many"} transactions${W[a].dust?` (${W[a].dust} of them were tiny "dust" payments, a common way to bury history)`:""}. Older activity wasn't checked: raise the limit or use a full-history server.`,evidence:[]});
+      detail:`${W[a].stuck?"The server kept answering \"there is more\" without sending anything new, so the reader gave up on it. Try another server. ":""}The reader stopped after ${W[a].read||"many"} transactions${W[a].dust?` (${W[a].dust} of them were tiny "dust" payments, a common way to bury history)`:""}. Older activity wasn't checked: raise the limit or use a full-history server.`,evidence:[]});
 
     // 3) new wallet, big money
     // big money from checked wallets (the organization paying a new vendor) is the signal; anyone can SEND money to a
@@ -364,10 +379,14 @@ function analyze(data){
           if(q.cur!==cur.cur||(q.value>=0.5*cur.value&&q.value<=1.05*cur.value)){ nx=q; break; } }
         if(!nx) return false; cur=nx; } return true; }); };
   const adj=Object.create(null); for(const k of Object.keys(edges)){ const [f,t]=k.split(">"); (adj[f]=adj[f]||new Set()).add(t); }
-  const seen=new Set();
+  // round 84 (outside review): the search used to stop at loops of 5 wallets, so a 6-wallet circle (an ordinary
+  // layering shape) never closed and was never flagged. Loops of up to LOOP_MAX wallets are followed now, within a
+  // work budget so a huge web of payments can't make the page hang; if the budget runs out, the report says so.
+  const seen=new Set(); let loopWork=0, loopCut=false;
   for(const start of addrs){
     const stack=[[start,[start]]];
     while(stack.length){
+      if(++loopWork>LOOP_BUDGET){ loopCut=true; break; }
       const [node,path]=stack.pop();
       for(const nx of (adj[node]||[])){
         if(nx===start && path.length>=2 && path.filter(n=>set.has(n)).length>=2 && (path.every(n=>set.has(n)) || sameMoney(path))){
@@ -376,10 +395,13 @@ function analyze(data){
             const ev=[]; for(let i=0;i<path.length;i++){ const f=path[i], t=path[(i+1)%path.length]; ev.push(...[...(edges[f+">"+t]||[])].slice(0,2)); }
             flags.push({id:"circular",level:"review",wallets:path,title:`Money went in a circle: ${path.map(name).join(" → ")} → ${name(start)}`,
               detail:`Funds flowed between these checked wallets and came back. Ask what each leg paid for.`,evidence:ev}); }
-        } else if(!path.includes(nx) && path.length<5) stack.push([nx,[...path,nx]]);
+        } else if(!path.includes(nx) && path.length<LOOP_MAX) stack.push([nx,[...path,nx]]);
       }
     }
+    if(loopCut) break;
   }
+  if(loopCut) flags.push({id:"loop_search_cut",level:"info",weight:0,wallets:[],title:"The search for money going in circles was cut short",
+    detail:`These wallets have so many payment links that not every possible circle of up to ${LOOP_MAX} wallets was followed. Circles found before the cut-off are listed; others may exist. Check fewer wallets at a time for a complete search.`,evidence:[]});
   // ---- stack the signals per wallet; one signal alone is only a note ----
   const score=Object.create(null), why=Object.create(null);
   for(const f of flags){
@@ -412,23 +434,27 @@ async function req(c,q,tries=6){
 async function fetchWallet(c,addr,maxTx){
   // tiny "dust" payments don't use up the reading budget (up to 10x), so a spam flood can't easily push real history
   // out of view; if the reader still stops early, the report says so
-  const payments=[]; let marker, n=0, dust=0, read=0;
+  const payments=[]; let marker, n=0, dust=0, read=0, pages=0, stuck=false;
   do{
     const r=await req(c,{command:"account_tx",account:addr,limit:200,marker,forward:false});
-    for(const t of r.result.transactions||[]){ read++; const tx=t.tx_json||t.tx, p=normPayment(tx,t.meta,t.hash||(tx&&tx.hash));
+    for(const t of r.result.transactions||[]){ read++; const tx=t.tx_json||t.tx, p=normPayment(tx,t.meta,t.hash||(tx&&tx.hash),t.close_time_iso);
       if(p && p.to===addr && p.cur==="XRP" && p.value<0.01){ dust++; continue; }
       // round 80: neither do other accounts' transactions that aren't payments. Strangers can aim credentials, escrows
       // and NFT offers at any account for the fee alone, and no account setting stops them
       if(!p && tx && tx.Account!==addr){ dust++; continue; }
       n++; if(p) payments.push(p); }
-    marker=r.result.marker;
+    // round 84 (outside review): a server answering with empty pages and "there is more" kept this loop going for
+    // ever (nothing was read, so no limit was ever reached). An empty page, or the same "more" marker twice, ends it.
+    const got=(r.result.transactions||[]).length, next=r.result.marker;
+    if(next && (!got || JSON.stringify(next)===JSON.stringify(marker) || ++pages>=MAX_PAGES)){ marker=next; stuck=true; break; }
+    marker=next;
   }while(marker && n<maxTx && read<maxTx*10);
   let funder=null, created=null, fundTx=null;
   try{
     const f=await req(c,{command:"account_tx",account:addr,limit:5,forward:true});
-    for(const t of f.result.transactions||[]){ const tx=t.tx_json||t.tx; if(tx && tx.TransactionType==="Payment" && tx.Destination===addr){ funder=tx.Account; fundTx=t.hash||tx.hash; created=(tx.date!=null?tx.date+RIPPLE_EPOCH:null); break; } }
+    for(const t of f.result.transactions||[]){ const tx=t.tx_json||t.tx; if(tx && tx.TransactionType==="Payment" && tx.Destination===addr){ funder=tx.Account; fundTx=t.hash||tx.hash; created=(payTime(tx,t.close_time_iso)||null); break; } }
   }catch(_){}
-  return {payments,funder,created,fundTx,truncated:!!marker,read,dust};
+  return {payments,funder,created,fundTx,truncated:!!marker,read,dust,stuck};
 }
 async function fetchDestFlags(c,wallets){
   const counts=Object.create(null);
@@ -441,9 +467,9 @@ async function fetchDestFlags(c,wallets){
 async function runLive(){
   const {addrs,labels,tags}=parseAddrs($("addrs").value);
   const lines=$("addrs").value.split(/\n+/).map(l=>l.trim()).filter(Boolean);
-  const bad=lines.filter(l=>!/^r[1-9A-HJ-NP-Za-km-z]{24,34}(\s|$)/.test(l)).length;
+  const bad=lines.filter(l=>{ const m=l.match(/^(r[1-9A-HJ-NP-Za-km-z]{24,34})(\s|$)/); return !m||!validAddr(m[1]); }).length;
   const skipped=tags.exchange.size+tags.recurring.size;
-  const skipNote=(skipped?` Skipped ${skipped} marked #exchange or #recurring (used only as known counterparties).`:"")+(bad?` Ignored ${bad} line(s) that aren't XRPL addresses.`:"");
+  const skipNote=(skipped?` Skipped ${skipped} marked #exchange or #recurring (used only as known counterparties).`:"")+(bad?` Ignored ${bad} line(s) that aren't valid XRPL addresses (check for a typo).`:"");
   if(!addrs.length){ $("status").textContent="Paste at least one XRPL address (starts with r)."+skipNote; return; }
   if(typeof xrpl==="undefined"){ $("status").textContent="xrpl.js didn't load. Open this file in a normal browser tab."; return; }
   const net=$("net").value; EXPLORER=net.includes("altnet")?"https://testnet.xrpl.org":"https://livenet.xrpl.org";
@@ -906,7 +932,7 @@ async function fetchAccount(c,addr){
   // They don't use the budget, and only the latest OTHERS_KEEP of them are kept for the "recent changes" list.
   // If the reader still runs out before it has seen RECENT_DAYS back, and most of what it read came from others, the
   // answer says the recent history is buried (a "look closer" flag), since a change of keys could sit behind it.
-  let marker,n=0,read=0,others=0,oldest=null;
+  let marker,n=0,read=0,others=0,oldest=null,pg=0;
   try{ do{ const r=await req(c,{command:"account_tx",account:addr,ledger_index_max:snap.ledger||-1,limit:200,marker,forward:false});
       for(const t of r.result.transactions||[]){ read++; const tx=t.tx_json||t.tx, meta=t.meta||t.metaData;
         const time=tx&&tx.date!=null?tx.date:(t.close_time_iso?Math.floor(Date.parse(t.close_time_iso)/1000)-RIPPLE_EPOCH:null);
@@ -916,10 +942,16 @@ async function fetchAccount(c,addr){
         if(theirs){ others++; if(others>OTHERS_KEEP) continue; } else n++;
         if(!tx||t.validated===false||!meta||meta.TransactionResult!=="tesSUCCESS") continue;
         snap.txs.push({tx,hash:t.hash||tx.hash,time}); }
-      marker=r.result.marker; }while(marker&&n<ACCT_TX&&read<ACCT_TX*10);
+      const got=(r.result.transactions||[]).length, next=r.result.marker;
+      if(next && (!got || JSON.stringify(next)===JSON.stringify(marker) || ++pg>=MAX_PAGES)){ marker=next; break; }   // an empty or repeating "more" page: stop (round 84)
+      marker=next; }while(marker&&n<ACCT_TX&&read<ACCT_TX*10);
     if(marker){ snap.partial.push(`only the latest ${read} transactions were read for recent changes`);
       const now=Math.floor(Date.now()/1000)-RIPPLE_EPOCH;
-      if(others*2>read&&(oldest==null||now-oldest<RECENT_DAYS*86400)) snap.buried={others,read,oldest}; } }
+      if(others*2>read&&(oldest==null||now-oldest<RECENT_DAYS*86400)) snap.buried={others,read,oldest};
+      // round 84: the same trick from the inside. Whoever holds the key can change it and then send hundreds of cheap
+      // transactions of their own, so the change falls out of what was read. If the reader stopped before it got
+      // RECENT_DAYS back, the answer now says so as a "look closer" flag, whoever sent the transactions.
+      else if(oldest==null||now-oldest<RECENT_DAYS*86400) snap.cutShort={read,own:n,oldest}; } }
   catch(_){ snap.partial.push("its history couldn't be read"); }
   return snap;
 }
@@ -932,6 +964,7 @@ function controlPrint(d,sl){
   const g=sl&&Array.isArray(sl.SignerEntries)?{q:Number(sl.SignerQuorum),e:sl.SignerEntries.map(e=>e.SignerEntry||e).filter(e=>e&&e.Account).map(e=>`${e.Account}:${Number(e.SignerWeight)}`).sort()}:null;
   return {flags:(d.Flags>>>0),key:d.RegularKey||null,group:JSON.stringify(g),balance:String(d.Balance),sequence:Number(d.Sequence),owned:Number(d.OwnerCount),website:d.Domain||null};
 }
+const delegatePrint=(objs,addr)=>JSON.stringify((objs||[]).filter(o=>o&&o.LedgerEntryType==="Delegate"&&o.Account===addr).map(g=>g.Authorize+"|"+(g.Permissions||[]).map(x=>String((x&&(x.Permission||x)).PermissionValue)).sort().join(",")).sort());
 const PRINT_WORDS={flags:"its settings (including whether its own key works)",key:"its second key",group:"its signing group",balance:"its balance",sequence:"how many transactions it has sent",owned:"how many things it owns",website:"its website"};
 async function secondOpinion(s){
   const first=$("net").value, url=SECOND[first], host=url?url.replace(/^wss:\/\//,"").replace(/:\d+$/,""):null;
@@ -953,7 +986,14 @@ async function secondOpinion(s){
     if(r.ledger_index!==s.ledger) return {state:"unavailable",host};
     const sl=r.signer_lists||r.account_data.signer_lists||[], a=controlPrint(s.data,s.signers), b=controlPrint(r.account_data,Array.isArray(sl)&&sl[0]&&Array.isArray(sl[0].SignerEntries)?sl[0]:null);
     const what=Object.keys(a).filter(k=>a[k]!==b[k]).map(k=>PRINT_WORDS[k]);
-    return what.length?{state:"differ",host,what}:{state:"agree",host};
+    // round 84: the first server could simply leave out a Delegate entry ("someone else may act for it") and the second
+    // opinion never looked. Who may act for it, and to do what, is now asked from the second server as well.
+    let acts=null;
+    try{ const list=[]; let mk,pg=0; do{ const o=(await c.request({command:"account_objects",account:s.address,ledger_index:s.ledger,type:"delegate",limit:200,marker:mk})).result;
+        if(o.validated===false||!Array.isArray(o.account_objects)) throw new Error("no answer"); list.push(...o.account_objects); mk=o.marker; }while(mk&&++pg<20);
+      if(mk) throw new Error("too many"); acts=delegatePrint(list,s.address); }catch(_){ acts=null; }
+    if(acts!==null&&acts!==delegatePrint(s.objects,s.address)) what.push("who else may act for it");
+    return what.length?{state:"differ",host,what}:{state:"agree",host,acts:acts!==null};
   }catch(_){ return {state:"unavailable",host}; }
   finally{ try{ if(c) await c.disconnect(); }catch(_){} }
 }
@@ -1068,11 +1108,13 @@ function describeAccount(s,now=Math.floor(Date.now()/1000)-RIPPLE_EPOCH,ver=null
   if(d.Domain&&ver==="one") F("domain_unconfirmed","info","The website it names doesn't list it","Anyone can type any website into their account. Only a site that lists the account back confirms it.");
   if(s.buried) F("history_buried","review","Its recent history is buried under other accounts' transactions",
     `${s.buried.others.toLocaleString("en-US")} of the latest ${s.buried.read.toLocaleString("en-US")} transactions touching it were sent by other accounts, and the page stopped reading at ${s.buried.oldest!=null?esc(day(rt(s.buried.oldest))):"an unknown date"}. Anyone can aim transactions at an account for the cost of the fee, and that is one way to hide a change of keys made just before. Who can move it right now (above) is read directly and is still right: compare it with what you expect, and ask the people involved if a signer or key is new to you.`);
+  if(s.cutShort) F("history_cut_short","review","Its recent history is too long to read in full",
+    `It has ${s.cutShort.read.toLocaleString("en-US")} or more recent transactions, and the page stopped reading at ${s.cutShort.oldest!=null?esc(day(rt(s.cutShort.oldest))):"an unknown date"}, less than ${RECENT_DAYS} days back. A change of keys could sit behind what was read (someone who takes over an account can bury the change under cheap transactions of their own). Busy accounts such as exchanges also look like this. Check its key changes in an explorer.`);
   for(const p of s.partial) F("partial","info","Part of this account wasn't read",esc(p)+".");
   if(s.second&&s.second.state==="differ") F("servers_differ","review","Two servers gave different answers about this account",
     `${esc(String($("net").value).replace(/^wss:\/\//,"").replace(/:\d+$/,""))} and ${esc(s.second.host)} don't agree on ${s.second.what.map(esc).join(", ")}. At least one of them is wrong. Don't rely on what this page says about the account until they agree: try again in a minute, and if they still differ, check it somewhere else before you send anything.`);
   else if(s.second&&s.second.state==="unavailable") F("one_server","info","Only one server was asked","A second server couldn't be reached to confirm this answer, so everything here is what one server said. Try again later if the answer matters.");
-  else if(s.second&&s.second.state==="agree"&&s.exists) facts.push(["Confirmed by",`a second server (${esc(s.second.host)}) gave the same keys, signing group, settings and balance`]);
+  else if(s.second&&s.second.state==="agree"&&s.exists) facts.push(["Confirmed by",`a second server (${esc(s.second.host)}) gave the same keys, signing group, settings and balance${s.second.acts?", and the same list of who else may act for it":" (it could not confirm who else may act for it)"}. What the account owns (tokens, escrows, offers) was read from one server only`]);
   return {facts,flags,changes:ch};
 }
 /* the parts compared between looks: who controls it, its settings and what it holds, never the balance swings */
@@ -1080,7 +1122,7 @@ function fingerprintOf(s){
   if(!s.exists) return {exists:false};
   const k=control(s), d=s.data, by=Object.create(null); for(const o of s.objects) by[o.LedgerEntryType]=(by[o.LedgerEntryType]||0)+1;
   return {exists:true,masterOff:k.masterOff,rk:k.rk||null,q:k.q,signers:k.entries.map(e=>e.Account+":"+Number(e.SignerWeight)).sort(),
-    delegates:k.delegates.map(g=>g.Authorize).sort(),flags:(d.Flags>>>0),domain:d.Domain||"",objects:by,nfts:s.nfts.length};
+    delegates:k.delegates.map(g=>g.Authorize+"|"+(g.Permissions||[]).map(x=>String((x&&(x.Permission||x)).PermissionValue)).sort().join(",")).sort(),/* who may act for it AND what they may do (round 84) */flags:(d.Flags>>>0),domain:d.Domain||"",objects:by,nfts:s.nfts.length};
 }
 function diffPrints(a,b){
   const out=[]; if(!a||!b) return out;

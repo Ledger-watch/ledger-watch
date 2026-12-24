@@ -2,6 +2,25 @@
 
 Every fix here was found by a round of deliberate attacks against the code, run after the previous round's fixes. Holes are listed only after they're fixed, and each fix comes with a test that proves it.
 
+## Round 84 (December 2026): the first outside review by a second AI
+
+A second AI (not the one that wrote this page) read it cold, wrote its own attacks and ran them. Ten worked. All ten are fixed here: 34 attacks, 26 of which got through before the fixes; 11 honest checks.
+
+| What was tried | What blocks it |
+|---|---|
+| Cash out 90 of 100 XRP within the hour, after first receiving 20,000 units of your own worthless token from another wallet of yours. The page weighed the suspicious payments against everything the wallet had received, in ALL currencies added together, so the exit looked small and the flag dropped to a note | Each currency is compared only with what came in in that same currency |
+| Use a server that answers in the newer shape, where a payment's time sits in a different field. Every payment got time 0, and the checks that depend on age and timing ("brand-new wallet, big money" among them) went quiet | Either form of the time is read, for payments and for when a wallet was created |
+| Pass money around a circle of 6 wallets. The search stopped at 5, so the circle never closed | Circles of up to 8 wallets are followed, within a work budget; if the budget runs out the report says the search was cut short |
+| Answer every history request with an empty page and "there is more". Nothing was read, so no limit was ever reached, and the page never came back | An empty page, or the same "more" marker twice, ends the read, and the report says the server got stuck |
+| Delete the guard that keeps a stranger from framing an honest wallet: no test noticed | The guard now has its own tests, both ways (a stranger's timed payments stay a note; a real exit is not softened) |
+| Take over an account, change its key, then send hundreds of cheap transactions of your own so the change falls out of what the page reads. Round 80 covered a flood sent by strangers; this one, sent by the owner, left only a small note | If the reader stops before it has seen 30 days back, the answer carries a "look closer" flag, whoever sent the transactions |
+| Run a server that leaves out the entry saying someone else may act for the account. The second server was only asked about keys and settings, and the page still said "Confirmed by" | The second server is also asked who may act for the account and what they may do; a difference is flagged, and if it can't answer the page says that part was not confirmed. The page also says plainly that what the account owns was read from one server |
+| Give someone who may act for a watched account the right to send payments. The watch list compared only who, not what they may do, and said nothing changed | The watch list records each person's rights too |
+| Type an address with one wrong letter into the main box. It was accepted, read as an empty wallet, and reported as "nothing stood out" | The main box checks the address the same way every other way in does, and counts mistyped lines |
+| Report a token payment whose amount is not a number, or is 1e999. The first switched off "new wallet, big money" for that currency; the second counted as endless money | An amount that is not a plain, real number is not counted |
+
+Not fixed yet, from the same review: an account's own flood of transactions can still push its key change past what the page reads (the page says how far it read, but not that this is why); the second-server check compares who can sign and the balance, not everything the account owns.
+
 ## Round 80 (December 2026): floods and second opinions
 
 Two things learned from attacking the XRPL add-ons were matched up here. 14 attacks; 11 got through before the fixes. 5 honest checks.
