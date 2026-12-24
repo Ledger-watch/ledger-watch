@@ -2,6 +2,8 @@
 
 [![tests](https://github.com/Ledger-watch/ledger-watch/actions/workflows/test.yml/badge.svg)](https://github.com/Ledger-watch/ledger-watch/actions/workflows/test.yml)
 
+> **Status: read-only, not audited.** Ledger Watch never asks for keys and can't move money. A flag means "look closer", never "fraud". Its checks have been attacked on purpose and fixed, but no outside auditor has reviewed it.
+
 Open red-flag checks for XRP Ledger wallets. Paste in the wallets an organization says it uses, and Ledger Watch reads their public history and points out patterns worth a closer look.
 
 ## Why this exists
